@@ -41,6 +41,7 @@ Conventions used in all the modules:
 9. [Plots: `plotting`](#9-plots-plotting)
 10. [Running NJOY: `njoy_input`, `njoy_run`](#10-running-njoy-njoy_input-njoy_run)
 11. [Examples](#11-examples)
+12. [Tests](#12-tests)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -685,4 +686,21 @@ python 01_pendf.py
 ```
 python 07_run_njoy_covariances.py n-092_U_235.endf /opt/njoy/njoy \
     --mf-cov out_angle --e-struct lanl_30 --legord 2 --il0 2 --absolute
+```
+
+## 12. Tests
+
+`tests/test_njoy_outputs.py` checks the subpackage with the tapes of
+`tests/data/njoy_outputs`: reading and writing of the four flavors, the
+group averages of the PENDF against GROUPR, the URR tables, the full
+matrices of ERRORR (MF33, MF31, MF34 with il0=2, MF35 zero sum, MF40
+products), the two ways of propagating the angular covariances, the
+GENDF matrices against MF3 (row sums, mean cosines) and the fission
+spectra, the NJOY input of the main options (written, not run) and the
+plots (without display). The tests are skipped when the installed
+endf-parserpy has not yet the errorr recipes of the NJOY2016-IAEA/NDS
+tapes or the gendf and gamendf flavors.
+
+```
+pytest tests/test_njoy_outputs.py
 ```
