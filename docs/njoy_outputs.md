@@ -14,6 +14,11 @@ Requirements: numpy and scipy (as endf-userpy), endf-parserpy with the
 errorr recipes of the NJOY2016-IAEA/NDS tapes and the gendf and gamendf
 recipes (a recent version); matplotlib only for the plots.
 
+Programmers: the recipes of endf-parserpy that define the sections of
+these tapes, with the meaning of every variable, are reproduced in
+[Appendix A](#appendix-a-endf-parserpy-recipes-7-december-2026); the
+keys of the section dictionaries are the names of their variables.
+
 Conventions used in all the modules:
 
 - A **tape** is read as a list of **materials**; a material is the list
@@ -42,6 +47,8 @@ Conventions used in all the modules:
 10. [Running NJOY: `njoy_input`, `njoy_run`](#10-running-njoy-njoy_input-njoy_run)
 11. [Examples](#11-examples)
 12. [Tests](#12-tests)
+
+[Appendix A. endf-parserpy recipes (7 December 2026)](#appendix-a-endf-parserpy-recipes-7-december-2026)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -728,4 +735,1019 @@ tapes or the gendf and gamendf flavors.
 
 ```
 pytest tests/test_njoy_outputs.py
+```
+
+## Appendix A. endf-parserpy recipes (7 December 2026)
+
+The recipes of endf-parserpy that read and write the NJOY output tapes,
+as they were on 7 December 2026: the errorr recipes of the branch
+`feature_errorr_iaea_tapes` (tapes of NJOY2016-IAEA/NDS) and the gendf
+and gamendf recipes of the branch `gendf_semantic_while`, both under
+review for a release; the pendf recipes of the released versions. The
+names of the variables are the keys of the section dictionaries used by
+the routines of this subpackage: e.g. `COV[i,j]` of `subsection[k]` in the
+recipe of MF33 is `section['subsection'][k]['COV'][i][j]`, with indices
+from 1. In the recipe
+language, `[MAT, MF, MT/ C1, C2, L1, L2, N1, N2] CONT` (HEAD, LIST, TAB1)
+are the ENDF-6 records, `{X[i]}{i=1 to N}` a list of values,
+`(subsection[k]) ... (/subsection[k])` a nested dictionary, `repeat ...
+until` and `while ... [lookahead=1]` loops whose end is read from the
+data, and `0.0?` a zero that is read and checked. The recipes are part
+of endf-parserpy; if they change, the routines are adapted to them.
+
+### A.1 errorr flavor
+
+#### MF1/MT451
+
+```
+# MF1/MT451 recipe for an ERRORR covariance tape (file) prepared using NJOY2016
+#
+# MF1/MT451 is used to specify the boundaries of the multigroup structure
+# used for the processed data. The number ITAPE in the CONT record below
+# tells the kind of ERRORR covariance output tape.
+
+# var MAT:     Material number
+# var MT:      Reaction number according to ENDF convention
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+#              Z ... charge number of material
+#              A ... mass number of material
+# var AWR:     Ratio of the mass of the material to that of the neutron
+# var IVER:    Format specification (IVER=6 for ENDF-6)
+# var IRELCO:  Flag to indicate whether relative covariance (IRELCO=1)
+#              or absolute covariance matrix (IRELCO=0) provided;
+#              NJOY2016-IAEA/NDS writes the IRELCO of the ERRORR
+#              input, other NJOY versions may write 0.
+# var ITAPE:   Kind of ERRORR output tape (N1 of the CONT record):
+#              -11 cross section covariances: MF3 and MF33 (mfcov=31
+#                  and 33; nu-bar covariances in MF33/MT452, 455, 456;
+#                  MF32 included in MF33),
+#                  or angular distribution covariances: MF3 and MF34
+#                  (mfcov=34)
+#              -12 fission spectrum covariances: MF5 and MF35 (mfcov=35)
+#              -14 radionuclide production covariances: MF3 and MF40
+#                  (mfcov=40)
+# var TEMPIN:  Temperature of processed data in Kelvin
+# var NG:      Number of energy groups (NG+1 energy boundaries)
+# var EG[i]:   i-th boundary energy in eV (EG(i), i=1 to NG+1)
+
+[MAT, 1, MT/ ZA, AWR, IVER, IRELCO, ITAPE, 0 ] CONT
+[MAT, 1, MT/ TEMPIN, 0.0, NG, 0, NG+1, 0 / {EG[i]}{i=1 to NG+1}] LIST
+SEND
+```
+
+#### MF3
+
+```
+# MF3 recipe for an ERRORR covariance tape (file) prepared using NJOY2016
+# MF3/MT  is used to specify the group averaged cross sections.
+
+# var MAT:     Material number
+# var MT:      Reaction number according to ENDF convention
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+#              Z ... charge number of material
+#              A ... mass number of material
+# var IZAM:    Product of a radionuclide production tape (ITAPE=-14,
+#              mfcov=40), copied from C2 of the GENDF section of the
+#              product: ZA*10+LFS, ZZZAAA.SSS or -1 (fission products);
+#              0.0 on the other tapes
+# var IZAP:    ZA of the product (ITAPE=-14); 0 on the other tapes, and
+#              0 is also accepted on a radionuclide production tape with
+#              a single product per reaction (one isomer)
+# var LFS:     Level number of the product (ITAPE=-14); 0 on the other
+#              tapes (and as IZAP above)
+# var NG:      Number of energy groups
+# var SIG[i]:  Averaged cross section of i-th group in barns (SIG(i), i=1 to NG)
+
+# On a radionuclide production tape (ITAPE=-14) a reaction MT with several
+# products has one MF3 section per product, one after the other, told
+# apart by IZAM, IZAP and LFS (parse it with material_form="list").
+
+# MT291-299: Legendre moments of an ERRORR angular distribution
+# covariance tape (ITAPE=-11, mfcov=34) prepared using NJOY2016-IAEA/NDS
+# (MT291-299, not used by ENDF-6 nor by NJOY2016):
+#   MT291 (MT292): laboratory Legendre moments a_l of the elastic
+#                  scattering (of the first inelastic level, MT51),
+#                  weighted with sigma*phi (legord > 1 or il0 > 0)
+#   MT295 (MT296): Legendre components sigma*a_l (barns) of the
+#                  differential cross section of the elastic scattering
+#                  (of the first inelastic level), weighted with phi
+#                  (il0 = 2)
+# One LIST record per Legendre order l, from LMIN to LEGORD; LMIN = 0
+# (a_0 = 1, sigma*a_0 = sigma) with il0 = 2, otherwise LMIN = 1.
+# C2 of these LIST records is zero (0.0?: a zero and a desired number).
+# MT251 (MT254), the mu-bar a_1, is a single LIST as the other MTs.
+
+# var LMIN:      Lowest Legendre order given (0 or 1)
+# var LEGORD:    Highest Legendre order given (legord of the ERRORR input)
+# var NG:        Number of energy groups
+# var AL[l,i]:   Legendre moment of order l in the i-th group
+#                (a_l for MT291-292, sigma*a_l in barns for MT295-296)
+
+if MT >= 291 and MT <= 299:
+    [MAT, 3, MT/ ZA, 0.0?, LMIN, LEGORD, NG, 0 /
+      {AL[LMIN,i]}{i=1 to NG}] LIST
+    for l=LMIN+1 to LEGORD:
+        [MAT, 3, MT/ ZA, 0.0?, l, LEGORD, NG, 0 /
+          {AL[l,i]}{i=1 to NG}] LIST
+    endfor
+else:
+    [MAT, 3, MT/ ZA, IZAM, IZAP, LFS, NG, 0 /
+      {SIG[i]}{i=1 to NG}] LIST
+endif
+SEND
+```
+
+#### MF5
+
+```
+# MF5 recipe for an ERRORR fission spectrum covariance tape (file)
+# prepared using NJOY2016 (ITAPE=-12, mfcov=35).
+# MF5/MT is used to specify the group fission spectrum whose covariances
+# are given in MF35/MT.
+
+# var MAT:      Material number
+# var MT:       Reaction number (18)
+# var EFMEAN:   Incident energy (eV) of the spectrum (efmean of the
+#               ERRORR input)
+# var NG:       Number of energy groups
+# var CHI[i]:   Fraction of the spectrum in the i-th group
+
+[MAT, 5, MT/ 0.0, EFMEAN, 0, 0, NG, 0 /
+  {CHI[i]}{i=1 to NG}] LIST
+SEND
+```
+
+#### MF33
+
+```
+# MF33 recipe for and ERRORR covariance tape (file) prepared using NJOY2016.
+# MF33/MT is used to specify the group averaged covariance matrix.
+
+# var MAT:  Material number
+# var MT:   Reaction number according to ENDF conventions
+# var ZA:   ZA = (1000.0 * Z) + A = ZA number
+#           Z ... charge number of material
+#           A ... mass number of material
+# var AWR:  Ratio of the mass of the material to that of the neutron
+# var MTL:  Non-zero value of MTL is used as a flag to indicate that reaction MT is
+#           one component of the evaluator-defined lumped reaction MTL, as discussed
+#           in paragraphs at the end of Section 33.2 and 33.3 below; in this case, no
+#           covariance information subsections are given for reaction MT and NL=0.
+# var NK:   Number of sections (MAT,MT; MAT1,MT1)
+#
+# var subsection/*/MAT1:      MAT number of the second reaction in the pair
+# var subsection/*/MT1:       MT number of the second reaction in the pair
+# var subsection/*/NG:        Number of energy groups
+# var subsection/*/NG1[i]:    Number of consecutive energy groups for reaction MT1 of MAT1
+#                             for which covariances will be given explicitly
+# var subsection/*/IG1[i]:    Initial energy group index for reaction MT1 of MAT1
+# var subsection/*/IG[i]:     Energy group index of reaction MT of MAT
+# var subsection/*/COV[i,j]:  Covariance between the energy group IG[i] of (MAT,MT) and
+#                             the energy group IG1[j] of (MAT1,MT1)
+
+# The entry MAT1=0 is a flag to indicate that MAT1=MAT.
+# The last row of the covariance matrix is always given explicitly, even if
+# it does contain only zeros. The occurrence of the last row terminates a
+# given covariance matrix and signals that the next card (line) will name a
+# new reaction pair.
+
+[MAT, 33, MT/ ZA, AWR, 0, MTL, 0, NK] CONT
+for k=1 to NK:
+    (subsection[k])
+        [MAT, 33, MT/ 0.0, 0.0, MAT1, MT1, 0, NG] CONT
+        repeat [i=1]:
+          [MAT, 33, MT/ 0.0, 0.0, NG1[i], IG1[i], NG1[i], IG[i] /
+              {COV[i,j]}{j=1 to NG1[i]}] LIST
+        until IG[i] == NG
+    (/subsection[k])
+endfor
+SEND
+```
+
+#### MF34
+
+```
+# MF34 recipe for an ERRORR angular distribution covariance tape (file)
+# prepared using NJOY2016 (ITAPE=-11, mfcov=34).
+# MF34/MT is used to specify the group averaged covariance matrices of the
+# laboratory Legendre moments:
+#   MT251 (MT254): covariance of mu-bar (a_1), elastic scattering (first
+#                  inelastic level, MT51; NJOY2016-IAEA/NDS only); one
+#                  subsection (1,1)
+#   MT291 (MT292): covariances of the moments a_l of MF3/MT291 (MT292),
+#                  blocks (L,L1), L <= L1 <= NL (NJOY2016-IAEA/NDS,
+#                  legord > 1 or il0 > 0); blocks (0,L1) with il0 = 1 or 2:
+#                  covariance of the relative magnitude a_0 = dsigma/sigma
+#                  with a_L1; block (0,0) with il0 = 2: relative covariance
+#                  of the cross section
+#   MT295 (MT296): covariances of the components sigma*a_l of MF3/MT295
+#                  (MT296), blocks (L,L1), 0 <= L <= L1 <= NL
+#                  (NJOY2016-IAEA/NDS, il0 = 2)
+
+# var MAT:     Material number
+# var MT:      Reaction number (251, 254, 291-299)
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+#              Z ... charge number of material
+#              A ... mass number of material
+# var AWR:     Ratio of the mass of the material to that of the neutron
+# var IRELCO:  Relative (IRELCO=1) or absolute (IRELCO=0) covariances
+# var NL:      Highest Legendre order (legord of the ERRORR input)
+# var NBLK:    Number of subsections (blocks (L,L1))
+# var subsection/*/MT1:       MT of the subsection (equal to MT)
+# var subsection/*/L:         Legendre order of the rows
+# var subsection/*/L1:        Legendre order of the columns
+# var subsection/*/NG:        Number of energy groups
+# var subsection/*/NG1[i]:    Number of consecutive groups given in row i
+# var subsection/*/IG1[i]:    First group (column) given in row i
+# var subsection/*/IG[i]:     Group (row) of row i
+# var subsection/*/COV[i,j]:  Covariance between the moment of order L in
+#                             group IG[i] and the moment of order L1 in
+#                             group IG1[i]+j-1
+
+# Here a subsection is a block of Legendre orders (L,L1) of the same
+# reaction (MT1 = MT), not a pair of reactions (MT,MT1) as in MF33, MF35
+# and MF40. The rows are given as in MF33: the last row of a subsection
+# is always given explicitly and terminates it.
+
+[MAT, 34, MT/ ZA, AWR, 0, IRELCO, NL, NBLK] HEAD
+for k=1 to NBLK:
+    (subsection[k])
+        [MAT, 34, MT/ 0.0, 0.0, MT1, L, L1, NG] CONT
+        repeat [i=1]:
+          [MAT, 34, MT/ 0.0, 0.0, NG1[i], IG1[i], NG1[i], IG[i] /
+              {COV[i,j]}{j=1 to NG1[i]}] LIST
+        until IG[i] == NG
+    (/subsection[k])
+endfor
+SEND
+```
+
+#### MF35
+
+```
+# MF35 recipe for an ERRORR fission spectrum covariance tape (file)
+# prepared using NJOY2016 (ITAPE=-12, mfcov=35).
+# MF35/MT is used to specify the group averaged covariance matrix of the
+# fission spectrum of MF5/MT, for the incident energy EFMEAN of MF5.
+
+# var MAT:  Material number
+# var MT:   Reaction number (18)
+# var ZA:   ZA = (1000.0 * Z) + A = ZA number
+# var AWR:  Ratio of the mass of the material to that of the neutron
+# var NK:   Number of subsections
+# var subsection/*/MAT1:      MAT number of the second spectrum (0: MAT)
+# var subsection/*/MT1:       MT number of the second spectrum
+# var subsection/*/NG:        Number of energy groups
+# var subsection/*/NG1[i]:    Number of consecutive groups given in row i
+# var subsection/*/IG1[i]:    First group (column) given in row i
+# var subsection/*/IG[i]:     Group (row) of row i
+# var subsection/*/COV[i,j]:  Covariance between the spectrum in group
+#                             IG[i] and the spectrum in group IG1[i]+j-1
+
+[MAT, 35, MT/ ZA, AWR, 0, 0, 0, NK] HEAD
+for k=1 to NK:
+    (subsection[k])
+        [MAT, 35, MT/ 0.0, 0.0, MAT1, MT1, 0, NG] CONT
+        repeat [i=1]:
+          [MAT, 35, MT/ 0.0, 0.0, NG1[i], IG1[i], NG1[i], IG[i] /
+              {COV[i,j]}{j=1 to NG1[i]}] LIST
+        until IG[i] == NG
+    (/subsection[k])
+endfor
+SEND
+```
+
+#### MF40
+
+```
+# MF40 recipe for an ERRORR radionuclide production covariance tape (file)
+# prepared using NJOY2016 (ITAPE=-14, mfcov=40).
+# MF40/MT is used to specify the group averaged covariance matrices of the
+# production cross section of a product (MF3/MT with the same IZAM, IZAP,
+# LFS); a reaction MT with several products has one MF40 section per
+# product, one after the other (parse it with material_form="list").
+# IZAP, LFS and IZAM1 may be 0 on a tape with a single product per
+# reaction (one isomer), as written by other NJOY versions; such a tape
+# can be parsed in either form.
+
+# var MAT:   Material number
+# var MT:    Reaction number
+# var ZA:    ZA = (1000.0 * Z) + A = ZA number
+# var IZAM:  Product, copied from C2 of the GENDF section of the product:
+#            ZA*10+LFS, ZZZAAA.SSS or -1 (fission products)
+# var IZAP:  ZA of the product
+# var LFS:   Level number of the product
+# var NK:    Number of subsections
+# var subsection/*/IZAM1:     Product of the second reaction (as IZAM);
+#                             0 for an MF3 cross section
+# var subsection/*/MAT1:      MAT number of the second reaction (0: MAT)
+# var subsection/*/MT1:       MT number of the second reaction
+# var subsection/*/NG:        Number of energy groups
+# var subsection/*/NG1[i]:    Number of consecutive groups given in row i
+# var subsection/*/IG1[i]:    First group (column) given in row i
+# var subsection/*/IG[i]:     Group (row) of row i
+# var subsection/*/COV[i,j]:  Covariance between the group IG[i] of this
+#                             product and the group IG1[i]+j-1 of the
+#                             second reaction
+
+[MAT, 40, MT/ ZA, IZAM, IZAP, LFS, 0, NK] HEAD
+for k=1 to NK:
+    (subsection[k])
+        [MAT, 40, MT/ 0.0, IZAM1, MAT1, MT1, 0, NG] CONT
+        repeat [i=1]:
+          [MAT, 40, MT/ 0.0, 0.0, NG1[i], IG1[i], NG1[i], IG[i] /
+              {COV[i,j]}{j=1 to NG1[i]}] LIST
+        until IG[i] == NG
+    (/subsection[k])
+endfor
+SEND
+```
+
+### A.2 gendf flavor (GROUPR)
+
+#### MF1/MT451
+
+```
+# MF1/MT451 recipe for a GENDF tape (file) prepared by the NJOY2016
+# modules GROUPR (neutron and photon production data) or GAMINR
+# (photo-atomic data). The section gives the group structures and the
+# sigma zero values of the multigroup data of the material. The number
+# -1 in the HEAD record marks the tape as a GENDF tape. The source of
+# the layout is the code of the modules (groupr.f90, subroutine groupr,
+# the head record of the material; gaminr.f90, subroutine gaminr).
+#
+# NJOY writes no SEND record after this section, but directly the FEND
+# record; the other sections of the material end with their SEND record
+# and are not separated by FEND records. The recipe therefore ends without
+# SEND, as the tape structure of the flavor (see __init__.py) has it.
+
+# var MAT:     Material number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+#              Z ... charge number of material
+#              A ... mass number of material
+# var AWR:     Ratio of the mass of the material to that of the neutron
+# var NZ:      Number of sigma zero values (GAMINR: 1)
+# var NTW:     Number of title words (always 1)
+# var TEMPIN:  Temperature of the processed data in Kelvin (GAMINR: 0)
+# var NGN:     Number of groups of the first group structure: the
+#              neutron groups (GAMINR: the photon groups)
+# var NGG:     Number of photon groups (0 if none, and for GAMINR)
+# var TITLE[i]: Title word i (i=1 to NTW); GROUPR writes 0.0, GAMINR
+#              the bytes of its title card read as a number, a value
+#              without meaning
+# var SIGZ[i]: i-th sigma zero value in barn (i=1 to NZ); GAMINR 1e12
+# var EGN[i]:  i-th group boundary in eV of the first group structure
+#              (i=1 to NGN+1, ascending)
+# var EGG[i]:  i-th photon group boundary in eV (i=1 to NGG+1); with
+#              NGG=0, one value 0.0
+
+[MAT, 1, 451/ ZA, AWR, 0, NZ, -1, NTW] HEAD
+[MAT, 1, 451/ TEMPIN, 0.0, NGN, NGG, NTW+NZ+NGN+NGG+2, 0/
+    {TITLE[i]}{i=1 to NTW}
+    {SIGZ[i]}{i=1 to NZ}
+    {EGN[i]}{i=1 to NGN+1}
+    {EGG[i]}{i=1 to NGG+1} ] LIST
+```
+
+#### MF3 (vectors)
+
+```
+# Recipe of a section of MF3 group cross sections ("vectors") on a GENDF
+# tape (file) prepared by the NJOY2016 module GROUPR: cross sections,
+# ratio quantities and nuclide production. (MF12 and MF13: see
+# _PHOTON_VECTOR_RECIPE below.) Layout as in the NJOY2016 manual, GROUPR, section 8.17
+# "GENDF Output", and in groupr.f90 (subroutines groupr and displa).
+#
+# The HEAD record is followed by one LIST record per incident energy group
+# written. GROUPR does not write the groups below the threshold of the
+# reaction, above the highest energy of the evaluation, or whose values are
+# all zero; it always writes the record of the last group (IG = NGI), which
+# ends the section. MF3 has no constant-spectrum records (IG = 0,
+# IG2LO = 0): GROUPR sets econst = 0 for mfd = 3 (subroutine init).
+#
+# Two kinds of records, told apart by reading ahead the value of NG2:
+#   NG2 = 2  cross section:   FLUX(NL,NZ), SIGMA(NL,NZ)
+#   NG2 = 3  ratio quantity:  FLUX(NL,NZ), RATIO(NL,NZ), SIGMA(NL,NZ)
+# GROUPR writes ratio quantities with NG2 = 3 in every record of the
+# section (displa), e.g. MT251 (mu-bar), MT252 (xi), MT253 (gamma),
+# MT452, MT455, MT456 (nu-bar); all other sections have NG2 = 2. No list
+# of MT numbers is used: the data decide.
+#
+# Indices (all continuous, starting at 1):
+#   i   record of the section, i = 1 to the number of records; the
+#       incident energy group of record i is IG[i]; its energy bounds are
+#       EGN[IG[i]] and EGN[IG[i]+1] of MF1/MT451 (GROUPR numbers the groups
+#       in the order of increasing energy)
+#   iz  sigma zero SIGZ[iz] of MF1/MT451, iz = 1 to NZ
+#   il  Legendre order il-1 (flux moments and Legendre components),
+#       il = 1 to NL
+# A group not written has no record: the user finds the record of group g
+# by IG[i] = g (the values of a group not written are zero).
+#
+# The values after the flux are divided by the flux of the same Legendre
+# order and sigma zero (displa): SIGMA and RATIO are group-averaged
+# quantities. For MT301, MT443 and MT444, SIGMA is the KERMA factor or the
+# damage energy production cross section (eV-b); for MT258 the average
+# lethargy and for MT259 the average inverse velocity.
+
+# var MAT:     Material number
+# var MT:      Reaction number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+# var IZAM:    Product of a nuclide production (input mfd = 1zzzaaam to
+#              4zzzaaam, written as MF3): ZA*10 + isomer flag (zzzaaam),
+#              or ZZZAAA.SSS (ZA and level number) with input card 9a,
+#              -1 for fission products (mfd = 40000000); 0.0 otherwise
+# var NL:      Number of Legendre orders
+# var NZ:      Number of sigma zero values of the section (1 or NZ of
+#              MF1/MT451)
+# var LRFLAG:  LR flag of the reaction in MF3 of the evaluation
+# var NGI:     Number of groups of the incident particle
+# var TEMPIN:  Temperature in Kelvin, the same in every record
+# var IG[i]:   Incident energy group of record i
+# var NG2[i]:  Number of positions of record i: 2 cross section, 3 ratio
+# var IG2LO[i]: Index of the lowest nonzero position written by GROUPR
+#              (no meaning for these sections)
+# var FLUX[i,iz,il]:  Group flux (weighting function, moment il-1)
+# var SIGMA[i,iz,il]: Group cross section (barn)
+# var RATIO[i,iz,il]: Ratio quantity (only NG2[i] = 3)
+
+[MAT, 3, MT/ ZA, IZAM, NL, NZ, LRFLAG, NGI] HEAD
+repeat [i=1]:
+    if NG2[i] == 3 [lookahead=1]:
+        [MAT, 3, MT/ TEMPIN, 0.0, NG2[i], IG2LO[i], NL*NZ*3, IG[i]/
+            {{FLUX[i,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+            {{RATIO[i,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+            {{SIGMA[i,iz,il]}{il=1 to NL}}{iz=1 to NZ} ] LIST
+    else:
+        [MAT, 3, MT/ TEMPIN, 0.0, NG2[i], IG2LO[i], NL*NZ*2, IG[i]/
+            {{FLUX[i,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+            {{SIGMA[i,iz,il]}{il=1 to NL}}{iz=1 to NZ} ] LIST
+    endif
+until IG[i] == NGI
+SEND
+```
+
+#### MF12, MF13 (photon production vectors)
+
+```
+# Recipe of a section of photon production cross sections on a GENDF tape
+# (file) prepared by the NJOY2016 module GROUPR: MF12 (from the photon
+# yields of MF12 of the evaluation, input mfd=12) and MF13 (from MF13,
+# mfd=13). Layout as in groupr.f90 (subroutines groupr, displa, getff).
+#
+# The loop over the production records reads the header of the next
+# record ahead (`while ... [lookahead=1]`): their number is not on the
+# tape; the loop runs while the record is a production record (IG2LO = 0)
+# and may have no iterations.
+#
+# As for the transfer matrices (see the recipe of MF6), GROUPR treats the
+# photons of fission and radiative capture (MT18, MT19, MT102) with a
+# constant spectrum below an energy econst (low incident energies):
+#
+# 1. Spectrum record (IG = 0), at most one, before the group records
+#    (e.g. O-16 MF12/MT102 of the test files: NG2 = 1, one value).
+# 2. Production records (IG2LO = 0, NG2 = 2), one per incident group
+#    below econst: FLUX(NL,NZ), PROD(NL,NZ).
+# 3. Cross section records: FLUX(NL,NZ), SIGMA(NL,NZ) (NG2 = 2).
+# The last group (IG = NGI) is always written and ends the section.
+#
+# Indices (all continuous, starting at 1): k production record, incident
+# group IGPROD[k]; i cross section record, incident group IG[i]; j
+# position in the spectrum record; iz sigma zero; il Legendre order il-1.
+# Group bounds: EGN of MF1/MT451. SIGMA and PROD are divided by the flux:
+# photon production cross sections (barn).
+
+# var MAT:     Material number
+# var MT:      Reaction number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+# var IZAM:    0.0 (see the recipe of MF3)
+# var NL:      Number of Legendre orders
+# var NZ:      Number of sigma zero values of the section
+# var LRFLAG:  LR flag of the reaction in MF3 of the evaluation
+# var NGI:     Number of groups of the incident particle
+# var TEMPIN:  Temperature in Kelvin, the same in every record
+# var IGSPEC:  0, the incident group field of the spectrum record
+# var NG2SPEC: Number of values of the spectrum record
+# var IG2LOSPEC: IG2LO field of the spectrum record
+# var SPEC[j,iz,il]: Values of the spectrum record
+# var IGPROD[k]: Incident group of production record k
+# var IG2LOPROD[k]: 0, the IG2LO field of production record k
+# var FLUXPROD[k,iz,il]: Flux of group IGPROD[k]
+# var PROD[k,iz,il]: Production cross section of group IGPROD[k]
+# The cross section records have IG2LO > 0; the condition before their
+# loop is written `IG2LO[1] > 0`, so that it is false when the dictionary
+# has no such records (writing).
+# var IG[i]:   Incident group of cross section record i
+# var IG2LO[i]: IG2LO field of record i (no meaning for cross sections)
+# var FLUX[i,iz,il]: Flux of group IG[i]
+# var SIGMA[i,iz,il]: Photon production cross section of group IG[i]
+
+[MAT, 12, MT/ ZA, IZAM, NL, NZ, LRFLAG, NGI] HEAD
+if IGSPEC == 0 [lookahead=1]:
+    [MAT, 12, MT/ TEMPIN, 0.0, NG2SPEC, IG2LOSPEC, NL*NZ*NG2SPEC, IGSPEC/
+        {{{SPEC[j,iz,il]}{il=1 to NL}}{iz=1 to NZ}}{j=1 to NG2SPEC} ] LIST
+endif
+while [k=1] IG2LOPROD[k] == 0 [lookahead=1]:
+    [MAT, 12, MT/ TEMPIN, 0.0, 2, IG2LOPROD[k], NL*NZ*2, IGPROD[k]/
+        {{FLUXPROD[k,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+        {{PROD[k,iz,il]}{il=1 to NL}}{iz=1 to NZ} ] LIST
+endwhile
+if IG2LO[1] > 0 [lookahead=1]:
+    repeat [i=1]:
+        [MAT, 12, MT/ TEMPIN, 0.0, 2, IG2LO[i], NL*NZ*2, IG[i]/
+            {{FLUX[i,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+            {{SIGMA[i,iz,il]}{il=1 to NL}}{iz=1 to NZ} ] LIST
+    until IG[i] == NGI
+endif
+SEND
+```
+
+#### MF6, MF16, MF21-26 (transfer matrices)
+
+```
+# Recipe of a section of group-to-group transfer matrices on a GENDF tape
+# (file) prepared by the NJOY2016 module GROUPR: MF6 (neutron-neutron,
+# input mfd=6 or 8), MF16 (neutron-photon, mfd=16, 17 or 18), MF21 to MF26
+# (proton, deuteron, triton, He-3, alpha and residual nucleus production,
+# mfd=21-26 or 31-36). Layout as in the NJOY2016 manual, GROUPR, sections
+# 8.6 and 8.17, and in groupr.f90 (subroutines groupr, displa and getff).
+#
+# The loop over the production records reads the header of the next
+# record ahead (`while ... [lookahead=1]`): their number is not on the
+# tape; the loop runs while the record is a production record (IG2LO = 0)
+# and may have no iterations.
+#
+# Three kinds of LIST records, in this order:
+#
+# 1. Spectrum record (IG = 0), at most one, before the group records.
+#    GROUPR writes it when the spectrum of the secondary particles does
+#    not depend on the incident energy below an energy econst: the
+#    fission neutrons (MF6/MT18, MT19 from a fission spectrum in MF5) and
+#    the photons of fission and radiative capture (MF16/MT18, MT102),
+#    i.e. at low incident energies. econst and the number of groups below
+#    it are internal to GROUPR and not written. The record holds the
+#    spectrum for the secondary groups IG2LOSPEC to IG2LOSPEC+NG2SPEC-1,
+#    without a flux.
+#
+# 2. Production records (IG2LO = 0, NG2 = 2), one per incident group
+#    below econst, after the spectrum record: FLUX(NL,NZ), PROD(NL,NZ),
+#    the flux of group IGPROD[k] and the corresponding production cross
+#    section. The matrix row of group IGPROD[k] is PROD times SPEC:
+#        MATRIX(IGPROD[k] -> IG2LOSPEC+j-1) = PROD[k,iz,il] * SPEC[j,iz,il]
+#    (the parser does not build it). The loop over these records ends
+#    when the next record is not a production record (lookahead: a
+#    matrix record, IG2LO > 0, or the SEND record).
+#
+# 3. Matrix records, one per incident group written: FLUX(NL,NZ),
+#    MATRIX(NL,NZ,NG2-1). GROUPR does not write the groups below the
+#    threshold, above the highest energy of the evaluation, or whose
+#    values are all zero; it always writes the last group (IG = NGI),
+#    which ends the section.
+#
+# Indices (all continuous, starting at 1):
+#   k   production record, k = 1 to the number of production records;
+#       incident group IGPROD[k]
+#   i   matrix record, i = 1 to the number of matrix records; incident
+#       group IG[i]
+#   j   position in the secondary groups: the secondary group of
+#       MATRIX[i,j,..] is IG2LO[i]+j-1 (j = 1 to NG2[i]-1); that of
+#       SPEC[j,..] is IG2LOSPEC+j-1 (j = 1 to NG2SPEC)
+#   iz  sigma zero SIGZ[iz] of MF1/MT451, iz = 1 to NZ
+#   il  Legendre order il-1, il = 1 to NL
+# GROUPR numbers the groups in the order of increasing energy; the group
+# bounds are EGN (incident and secondary neutrons, charged particles) and
+# EGG (secondary photons, MF16) of MF1/MT451. The values after the flux
+# are divided by the flux of the same Legendre order and sigma zero
+# (displa), i.e. they are group-to-group cross sections (barn); the
+# Legendre components are those of the angular distribution without the
+# factor (2l+1)/2 (P1/P0 is the mean cosine).
+
+# var MAT:     Material number
+# var MT:      Reaction number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+# var IZAM:    0.0 (see the recipe of MF3)
+# var NL:      Number of Legendre orders
+# var NZ:      Number of sigma zero values of the section
+# var LRFLAG:  LR flag of the reaction in MF3 of the evaluation
+# var NGI:     Number of groups of the incident particle
+# var TEMPIN:  Temperature in Kelvin, the same in every record
+# var IGSPEC:  0, the incident group field of the spectrum record
+# var NG2SPEC: Number of secondary groups of the spectrum
+# var IG2LOSPEC: First secondary group of the spectrum
+# var SPEC[j,iz,il]: Spectrum in secondary group IG2LOSPEC+j-1
+# var IGPROD[k]: Incident group of production record k
+# var IG2LOPROD[k]: 0, the IG2LO field of production record k (read to
+#              tell production records from matrix records)
+# var FLUXPROD[k,iz,il]: Flux of group IGPROD[k]
+# var PROD[k,iz,il]: Production cross section of group IGPROD[k]
+# The records of the last loop have IG2LO > 0 (the first secondary group);
+# the condition is written `IG2LO[1] > 0`, not `!= 0`, so that it is false
+# when the dictionary has no such records (writing).
+# var IG[i]:   Incident group of matrix record i
+# var NG2[i]:  Number of positions of matrix record i (1 + number of
+#              secondary groups)
+# var IG2LO[i]: First secondary group of matrix record i
+# var FLUX[i,iz,il]: Flux of group IG[i]
+# var MATRIX[i,j,iz,il]: Cross section from group IG[i] to the secondary
+#              group IG2LO[i]+j-1
+
+[MAT, 6, MT/ ZA, IZAM, NL, NZ, LRFLAG, NGI] HEAD
+if IGSPEC == 0 [lookahead=1]:
+    [MAT, 6, MT/ TEMPIN, 0.0, NG2SPEC, IG2LOSPEC, NL*NZ*NG2SPEC, IGSPEC/
+        {{{SPEC[j,iz,il]}{il=1 to NL}}{iz=1 to NZ}}{j=1 to NG2SPEC} ] LIST
+endif
+while [k=1] IG2LOPROD[k] == 0 [lookahead=1]:
+    [MAT, 6, MT/ TEMPIN, 0.0, 2, IG2LOPROD[k], NL*NZ*2, IGPROD[k]/
+        {{FLUXPROD[k,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+        {{PROD[k,iz,il]}{il=1 to NL}}{iz=1 to NZ} ] LIST
+endwhile
+if IG2LO[1] > 0 [lookahead=1]:
+    repeat [i=1]:
+        [MAT, 6, MT/ TEMPIN, 0.0, NG2[i], IG2LO[i], NL*NZ*NG2[i], IG[i]/
+            {{FLUX[i,iz,il]}{il=1 to NL}}{iz=1 to NZ}
+            {{{MATRIX[i,j,iz,il]}{il=1 to NL}}{iz=1 to NZ}}{j=1 to NG2[i]-1} ] LIST
+    until IG[i] == NGI
+endif
+SEND
+```
+
+#### MF5/MT18
+
+```
+# MF5/MT18 recipe of a GENDF tape (file) prepared by the NJOY2016 module
+# GROUPR: fission spectrum chi computed by the short-cut method (input
+# mfd=5, mtd=18). NJOY2016 manual, GROUPR, sections 8.17 and the list of
+# mfd values ("fission chi by short-cut method"); groupr.f90 (subroutines
+# groupr and displa, "normalized fission spectrum").
+#
+# One LIST record with IG = NGI, without a flux; NL = NZ = 1.
+#
+# Index: j = 1 to NG2, the secondary (outgoing) group IG2LO+j-1; its
+# energy bounds are EGN[IG2LO+j-1] and EGN[IG2LO+j] of MF1/MT451.
+
+# var MAT:    Material number
+# var ZA:     ZA = (1000.0 * Z) + A = ZA number
+# var IZAM:   0.0 (see the recipe of MF3)
+# var LRFLAG: 0
+# var NGI:    Number of neutron groups
+# var TEMPIN: Temperature in Kelvin
+# var NG2:    Number of secondary groups of the spectrum
+# var IG2LO:  First secondary group of the spectrum
+# var CHI[j]: Normalized fission spectrum in group IG2LO+j-1
+
+[MAT, 5, 18/ ZA, IZAM, 1, 1, LRFLAG, NGI] HEAD
+[MAT, 5, 18/ TEMPIN, 0.0, NG2, IG2LO, NG2, NGI/
+    {CHI[j]}{j=1 to NG2} ] LIST
+SEND
+```
+
+#### MF5/MT455
+
+```
+# MF5/MT455 recipe of a GENDF tape (file) prepared by the NJOY2016 module
+# GROUPR: delayed neutron spectra (input mfd=5, mtd=455). NJOY2016 manual,
+# GROUPR, section 8.17: "for delayed neutron spectra (MF=5), NL is used to
+# index the time groups, NZ is 1, and there is only one incident energy
+# record (IG=IGN). The array A contains LAMBDA(NL), CHID(NL,NG2-1)".
+#
+# Indices: k = 1 to NL, the family (time group) of delayed neutrons;
+# j = 1 to NG2-1, the secondary group j (CHID starts at the first group:
+# GROUPR writes the spectra of all secondary groups, IG2LO = 1).
+
+# var MAT:       Material number
+# var ZA:        ZA = (1000.0 * Z) + A = ZA number
+# var IZAM:      0.0 (see the recipe of MF3)
+# var NL:        Number of families of delayed neutrons
+# var LRFLAG:    0
+# var NGI:       Number of neutron groups
+# var TEMPIN:    Temperature in Kelvin
+# var NG2:       1 + number of secondary groups of the spectra
+# var IG2LO:     First secondary group (1)
+# var LAMBDA[k]: Decay constant of family k (1/s)
+# var CHID[k,j]: Normalized spectrum of family k in secondary group j
+
+[MAT, 5, 455/ ZA, IZAM, NL, 1, LRFLAG, NGI] HEAD
+[MAT, 5, 455/ TEMPIN, 0.0, NG2, IG2LO, NL*NG2, NGI/
+    {LAMBDA[k]}{k=1 to NL}
+    {{CHID[k,j]}{k=1 to NL}}{j=1 to NG2-1} ] LIST
+SEND
+```
+
+### A.3 gamendf flavor (GAMINR)
+
+#### MF1/MT451
+
+```
+# MF1/MT451 recipe for a GENDF tape (file) prepared by the NJOY2016 module
+# GAMINR (photo-atomic data). The section gives the photon group structure
+# of the multigroup data of the material. The number -1 in the HEAD record
+# marks the tape as a GENDF tape. Source of the layout: gaminr.f90,
+# subroutine gaminr, and the NJOY2016 manual, GROUPR, section 8.17 ("for
+# photoatomic GENDF files produced by the GAMINR module, the photon group
+# structure is stored in ngn and egn, and the number of photon groups is
+# given as ngg=0").
+#
+# NJOY writes no SEND record after this section, but directly the FEND
+# record (see the tape structure of the flavor in __init__.py).
+
+# var MAT:     Material number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+# var AWR:     Ratio of the mass of the material to that of the neutron
+# var NTW:     Number of title words (1)
+# var NGN:     Number of photon groups
+# var TITLE[i]: Title word i (i=1 to NTW): the bytes of the title card of
+#              GAMINR read as a number, a value without meaning
+# The list ends with 0.0 (no second group structure, NGG=0).
+# var SIGZ:    The value in the place of the sigma zero (NZ=1): GAMINR
+#              writes there its parameter emax (1e12)
+# var EGN[i]:  i-th photon group boundary in eV (i=1 to NGN+1, ascending)
+
+[MAT, 1, 451/ ZA, AWR, 0, 1, -1, NTW] HEAD
+[MAT, 1, 451/ 0.0, 0.0, NGN, 0, NTW+NGN+3, 0/
+    {TITLE[i]}{i=1 to NTW}
+    SIGZ
+    {EGN[i]}{i=1 to NGN+1}
+    0.0 ] LIST
+```
+
+#### MF23
+
+```
+# MF23 recipe of a GENDF tape (file) prepared by the NJOY2016 module
+# GAMINR: photo-atomic group cross sections, one rule for all MT numbers
+# (MT501 total, MT502 coherent, MT504 incoherent, MT516 pair production,
+# MT522 photoelectric absorption, MT525 heating; ENDF-5: MT602, MT621).
+# Source: gaminr.f90 (subroutines gaminr and dspla).
+#
+# The HEAD record is followed by one LIST record per photon group written
+# (FLUX, SIGMA); GAMINR does not write the groups below the threshold or
+# whose values are all zero, but always the last group (IG = NGI), which
+# ends the section. The first field of the records is 0 (no temperature).
+#
+# Indices (continuous, starting at 1): i, record of the section, photon
+# group IG[i] with the bounds EGN[IG[i]], EGN[IG[i]+1] of MF1/MT451.
+# For MT525 (MT621), SIGMA is the total heating (eV-b) accumulated by
+# GAMINR from the heating of MT502, MT504 and MT516.
+
+# var MAT:     Material number
+# var MT:      Reaction number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+# var AWR:     Ratio of the mass of the material to that of the neutron
+# var NGI:     Number of photon groups
+# var IG[i]:   Photon group of record i
+# var IG2LO[i]: Index written by GAMINR (no meaning for cross sections)
+# var FLUX[i]: Group flux (weighting function)
+# var SIGMA[i]: Group cross section (barn), or heating for MT525/621
+
+[MAT, 23, MT/ ZA, AWR, 1, 1, 0, NGI] HEAD
+repeat [i=1]:
+    [MAT, 23, MT/ 0.0, 0.0, 2, IG2LO[i], 2, IG[i]/
+        FLUX[i] SIGMA[i] ] LIST
+until IG[i] == NGI
+SEND
+```
+
+#### MF26
+
+```
+# MF26 recipe of a GENDF tape (file) prepared by the NJOY2016 module
+# GAMINR: photo-atomic group-to-group transfer matrices, one rule for all
+# MT numbers (MT502 coherent, MT504 incoherent, MT516 pair production).
+# Source: gaminr.f90 (subroutines gaminr and dspla).
+#
+# One LIST record per photon group written: FLUX(NL), MATRIX(NL,NG2-1).
+# GAMINR removes the heating column(s) of its internal array before
+# writing (one, and two for MT504); MT516 is written with NL = 1 (the
+# annihilation photons). The first field of the records is 0. The last
+# group (IG = NGI) is always written and ends the section.
+#
+# Indices (continuous, starting at 1):
+#   i   record of the section, photon group IG[i]
+#   j   secondary group IG2LO[i]+j-1, j = 1 to NG2[i]-1
+#   il  Legendre order il-1, il = 1 to NL
+# Group bounds: EGN of MF1/MT451. The values after the flux are divided by
+# the flux (group-to-group cross sections, barn).
+
+# var MAT:     Material number
+# var MT:      Reaction number
+# var ZA:      ZA = (1000.0 * Z) + A = ZA number
+# var AWR:     Ratio of the mass of the material to that of the neutron
+# var NL:      Number of Legendre orders
+# var NGI:     Number of photon groups
+# var IG[i]:   Photon group of record i
+# var NG2[i]:  Number of positions of record i (1 + number of secondary
+#              groups)
+# var IG2LO[i]: First secondary group of record i
+# var FLUX[i,il]: Group flux
+# var MATRIX[i,j,il]: Cross section from group IG[i] to the secondary
+#              group IG2LO[i]+j-1, Legendre order il-1
+
+[MAT, 26, MT/ ZA, AWR, NL, 1, 0, NGI] HEAD
+repeat [i=1]:
+    [MAT, 26, MT/ 0.0, 0.0, NG2[i], IG2LO[i], NL*NG2[i], IG[i]/
+        {FLUX[i,il]}{il=1 to NL}
+        {{MATRIX[i,j,il]}{il=1 to NL}}{j=1 to NG2[i]-1} ] LIST
+until IG[i] == NGI
+SEND
+```
+
+### A.4 pendf flavor (sections used)
+
+#### MF3
+
+```
+# Description of MF3 for a PENDF tape. MF3 contains lin-lin interpolable
+# cross sections
+#
+# var ZA:   ZA = (1000.0 * Z) + A
+#           Z ... charge number of material
+#           A ... mass number of material
+#
+# var AWR:  ratio of the mass of the material to that of the neutron
+#
+# var LMTR: flag for reconstruted redundant reactions by RECONR
+#           Redundant cross setions available in MF3, or MF23, or used in MF12
+#           are calculated by RECONR if partial cross sections are found. The
+#           LMTR flag is set equal to 99 for these cases.
+#
+# var QM:   Mass-difference Q value (eV): defined as the mass of the
+#           projectile and the ground state of the target minus the
+#           mass of the residual nucleus in the ground state and masses
+#           of all other reaction products; that is, for the
+#           reaction a+A → b+c+...+B,
+#
+#           QM = [(ma + mA ) − (mb + mc + ... + mB )] × (eV /amu/c2)
+#
+#           where the masses are atomic masses in amu. (See Section 3.3.2 and
+#           Apppendix H for the mass conversion constant).
+#
+# var QI:   Reaction Q value for the (lowest energy) states defined by the given MT
+#           value in a simple two-body reaction or a breakup reaction. For reactions on
+#           an excited nucleus (so ELIS>0.0) proceeding to residual nucleus also in an
+#           excited state, we have
+#
+#           QM = [(ma + mA + ELIS) − (mb + mc + ... + mB + Ex )] × (eV /amu/c2)
+#
+#           Therefore, for a reaction on the ground state of a nucleus (ELIS=0.0), QI is
+#           defined as QM for the ground state of the residual nucleus (or intermediate
+#           system before breakup) minus the energy of the excited level in this system.
+#           Use QI=QM for reactions with no intermediate states in the residual nucleus
+#           and without complex breakup (LR=0). (See Section 3.3.2)
+#
+# var LR:   Complex or “breakup” reaction flag, which indicates that additional
+#           particles not specified by the MT number will be emitted.
+#           See Sections 0.4.3.4 and 3.4.4.
+#
+# var xstable/E:    list of incident energies (eV) associated with the cross sections
+# var xstable/xs:   list of cross sections (barn)
+# var xstable/NBT:  list that contains the indices separating the interpolation regions
+# var xstable/INT:  list with interpolation scheme identifier for the each interpolation region
+#
+
+[MAT, 3, MT/ ZA, AWR, 0, LMTR, 0, 0] HEAD
+[MAT, 3, MT/ QM, QI, 0, LR, NR, NP / E / xs]TAB1 (xstable)
+SEND
+```
+
+#### MF2/MT152
+
+```
+# The specially-defined section MF2/MT152 for PENDF tapes contains the
+# Bondarenko tables of self-shielded cross sections in the unresolved
+# resonance region(URR)
+#
+# var ZA:   ZA = (1000.0 * Z) + A
+#           Z ... charge number of material
+#           A ... mass number of material
+#
+# var AWR:  ratio of the mass of the material to that of the neutron
+#
+# var LSSF: flag for ruling the use of self-shielded data given in MF2/MT152
+#           LSSF=0 The given cross section values should be used directly as
+#                  self-shielded cross-sections in the URR
+#           LSSF=1 The given cross section values should be used to compute
+#                  the self-shielding factor that must be applied to the
+#                  cross section given in File 3(MF3) in the URR
+#
+# var INTUNR: ENDF-6 interpolation law for the incident energy grid in the URR
+#
+# var TEMZ: temperature in Kelvin
+#
+# var NREAC: Number of cross sections types (NREAC=5)
+#
+# var NSIGZ: Number of Bondarenko's lumped cross sections (sigma0s) for
+#            describing self-shielding in MF2/MT152
+#
+# var NUNR: Number of incident energy nodes in URR
+#
+# var NW: Number of elements in the LIST record
+#         NW=NSIGZ+NUNR*(1+NREAC*NSIGZ)=NSIGZ+NUNR*(1+5*NSIGZ)
+#
+# var SIGZ[i]: j-th Bondarenko's lumped cross section in barns (sigma0 value)
+#              SIGZ(1)=1.0E10 implies infinite dilution
+#
+# var EUNR[i]: incident energy value in eV for the i-th energy node
+#
+# var STOT[i,j]: self-shielded total cross section for the j-th bin
+#                and the i-th energy node
+#
+# var SELAS[i,j]: self-shielded elastic cross section for the j-th bin
+#                and the i-th energy node
+#
+# var SFIS[i,j]: self-shielded fission cross section for the j-th bin
+#                and the i-th energy node
+#
+# var SCAP[i,j]: self-shielded capture cross section for the j-th bin
+#                and the i-th energy node
+#
+# var STRN[i,j]: self-shielded current-weighted total cross section for
+#                the j-th bin and the i-th energy node
+#
+
+[MAT, 2,152/ ZA, AWR, LSSF, 0, 0, INTUNR]HEAD
+ NW := NSIGZ+NUNR*(1+5*NSIGZ)
+[MAT, 2, 152/ TEMZ, 0, 5, NSIGZ, NW, NUNR /
+    {SIGZ[j]}{j=1 to NSIGZ},
+    {EUNR[i], {STOT[i,j]}{j=1 to NSIGZ},
+              {SELAS[i,j]}{j=1 to NSIGZ},
+              {SFIS[i,j]}{j=1 to NSIGZ},
+              {SCAP[i,j]}{j=1 to NSIGZ},
+              {STRN[i,j]}{j=1 to NSIGZ}}{i=1 to NUNR} ] LIST
+SEND
+```
+
+#### MF2/MT153
+
+```
+# The specially-defined section MF2/MT153 for PENDF tapes contains probability
+# tables to describe the self-shielding in the unresolved resonance region(URR)
+#
+# var ZA:   ZA = (1000.0 * Z) + A
+#           Z ... charge number of material
+#           A ... mass number of material
+#
+# var AWR:  ratio of the mass of the material to that of the neutron
+#
+# var IINEL: inelastic competion flag
+#            IINEL=-1 no competion in the URR
+#            IINEL=0  more than one reaction competes in the URR
+#            IINEL=MT only the reaction defined by MT competes in the URR
+#
+# var IABSO: absorption competion flag
+#            IABSO=-1 no competion in the URR
+#            IABSO=0  more than one reaction competes in the URR
+#            IABSO=MT only the reaction defined by MT competes in the URR
+#
+#            In versions of NJOY prior to NJOY-2016.35, IINEL and IABSO were
+#            defined in a different way and stored in a single lumped field
+#
+# var INTUNR: Interpolation law in the unresolved resonance range
+#
+# var NBIN: Number of the total cross-section bins for the probability tables
+#
+# var TEMZ: temperature in Kelvin
+#
+# var LSSF: flag for interpreting the self-shielded data given in MF2/MT153
+#           LSSF=0: Probability tables define self-shielded cross sections
+#                   in barns
+#           LSSF=1: Probability tables define self-shielding factors to be
+#                   applied to the corresponding infinite-dilute cross sections
+#                   from File 3(MF3)
+#
+# var NUNR: Number of incident energy nodes in URR
+#
+# var NW: Number of elements in the LIST record
+#         NW=(1+6*NBIN)*NUNR
+#
+# var EUNR[i]: incident energy value in eV for the i-th energy node
+#
+# var PROB[i,j]: probability that the total cross section value lies in
+#                the j-th bin for the i-th energy node
+#
+# var TOTL[i,j]: averaged total cross section(LSSS=0) or self-shielding
+#                factor(LSSF=1) for the j-th bin and i-th energy node
+#
+# var ELAS[i,j]: averaged elastic cross section(LSSS=0) or self-shielding
+#                factor(LSSF=1) for the j-th bin and i-th energy node
+#
+# var FISS[i,j]: averaged fission cross section(LSSS=0) or self-shielding
+#                factor(LSSF=1) for the j-th bin and i-th energy node
+#
+# var CAPT[i,j]: averaged capture cross section(LSSS=0) or self-shielding
+#                factor(LSSF=1) for the j-th bin and i-th energy node
+#
+# var HEAT[i,j]: averaged heating numbers(LSSS=0) or self-shielding
+#                factor(LSSF=1) for the j-th bin and i-th energy node
+#
+
+[MAT, 2,153/ ZA, AWR, IINEL, IABSO, INTUNR, NBIN]HEAD
+ NW := (1+6*NBIN)*NUNR
+[MAT, 2,153/ TEMZ, 0, LSSF, 0, NW, NUNR /
+    {EUNR[i], {PROB[i,j]}{j=1 to NBIN},
+              {TOTL[i,j]}{j=1 to NBIN},
+              {ELAS[i,j]}{j=1 to NBIN},
+              {FISS[i,j]}{j=1 to NBIN},
+              {CAPT[i,j]}{j=1 to NBIN},
+              {HEAT[i,j]}{j=1 to NBIN}}{i=1 to NUNR} ] LIST
+SEND
 ```
