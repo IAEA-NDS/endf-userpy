@@ -35,6 +35,7 @@ Conventions used in all the modules:
 3. [Covariance matrices: `linalg`](#3-covariance-matrices-linalg)
 4. [Tables: `tables`](#4-tables-tables)
 5. [PENDF: `pendf.pointwise` and `pendf.urr`](#5-pendf-pendfpointwise-and-pendfurr)
+6. [ERRORR covariance tapes: `errorr`](#6-errorr-covariance-tapes-errorr)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -220,3 +221,135 @@ pt = urr.get_probability_tables(mat)
 check = urr.bondarenko_from_probability_tables(pt, "capture",
                                                table["SIGZ"], table)
 ```
+
+## 6. ERRORR covariance tapes: `errorr`
+
+Kinds of tapes (ITAPE of MF1/MT451, `header.get_tape_kind`):
+
+| ITAPE | mfcov | Mean values | Covariances |
+|---|---|---|---|
+| -11 | 31 | MF3/MT452, 455, 456 (nu-bar) | MF33/MT452, 455, 456 |
+| -11 | 33 | MF3 cross sections (with MF32 in MF33) | MF33 |
+| -11 | 34 | MF3/MT251, 254 (mu-bar), MT291-296 (moments) | MF34 |
+| -12 | 35 | MF5/MT18 (spectrum, at EFMEAN) | MF35/MT18 |
+| -14 | 40 | MF3, one section per product | MF40, one section per product |
+
+All the matrices are full numpy arrays `[NG, NG]` (rows: groups of the
+section; columns: groups of the second reaction), in the form of the
+tape (relative or absolute) unless `absolute=True` is asked.
+
+`errorr.header` (MF1/MT451)
+
+| Function | Returns |
+|---|---|
+| `get_material`, `get_ZA`, `get_AWR`, `get_cov_fmt` | MAT, ZA, AWR, IVER |
+| `get_cov_temp(mat)` | temperature (K) |
+| `get_number_of_groups(mat)`, `get_cov_energy_grid(mat)` | NG, group bounds |
+| `is_relative_cov(mat, irelco=None)` | form of the covariances |
+| `get_tape_kind(mat)`, `get_covariance_files(mat)` | ITAPE, MF31-40 present |
+
+LANL NJOY2016 writes IRELCO=0 in MF1 also for relative covariances:
+give the irelco of the ERRORR input (`irelco=1`) to the routines that
+use it. MF34 has its own IRELCO, in the HEAD record of each section.
+
+`errorr.averages` (MF3, MF5)
+
+| Function | Returns |
+|---|---|
+| `get_MF3_MT_reactions_list(mat)` | MT numbers of MF3 |
+| `get_averaged_cross_section(mat, mt, product=None)` | group cross section, nu-bar or mu-bar |
+| `get_MF3_products(mat, mt)`, `get_product_data(mat, mt, product)` | products (IZAM), `{'IZAM', 'IZAP', 'LFS'}` |
+| `get_legendre_moments(mat, mt)` | `(orders, array [n_orders, NG])` of MT251/254 or MT291-299 |
+| `get_nubar(mat, mt=452)` | group nu-bar |
+| `get_fission_spectrum(mat)`, `get_efmean(mat)` | chi, incident energy |
+
+`errorr.mf33` (mfcov 31 and 33). The routines of `user_cov.py`; a
+subsection is given by its index or by `(MAT1, MT1)`, MAT1 = 0 for the
+same material.
+
+| Function | Returns |
+|---|---|
+| `get_MF33_MT_reactions_list(mat)` | MT numbers |
+| `get_MTL_lumped_reaction`, `is_mt_lumped`, `get_lumped_reactions_dict` | lumped reactions |
+| `get_NK_subsections_number`, `get_mt_subsections_sub_dict` | subsections `{(MAT1, MT1): index}` |
+| `get_subsection_alias(mat, mt, isub)` | the subsection dictionary |
+| `get_subsection_cov(mat, mt, isub)` | covariance matrix |
+| `get_subsection_var(mat, mt)`, `get_std(mat, mt, absolute=False)` | variances, std |
+| `get_correlations(mat, mt, mt1, mat_1=None)` | correlation matrix |
+| `get_subsection_correlations(mat, mt, mt1)`, `(mat, mat_1, mt, mt1)` | the same (singledispatch, as in `user_cov.py`) |
+| `get_absolute_cov(mat, mt, mt1)` | absolute covariance (barn^2) |
+| `get_covariance_matrix(mat, mts, absolute=False)` | block matrix of several reactions |
+
+```python
+import numpy as np
+from endf_userpy.njoy_outputs import tapes, linalg
+from endf_userpy.njoy_outputs.errorr import header, averages, mf33
+
+mat = tapes.read_material("u235_lanl30_mf33.errorr", "errorr")
+egb = header.get_cov_energy_grid(mat)
+xs = averages.get_averaged_cross_section(mat, 18)
+rel_std = mf33.get_std(mat, 18)                 # relative
+corr = mf33.get_correlations(mat, 18, 102)      # fission - capture
+
+# covariance of fission and capture as one matrix, and its eigenvalues
+C = mf33.get_covariance_matrix(mat, [18, 102])
+print(linalg.eigenvalues(C)[:3])
+```
+
+`errorr.mf34` (mfcov 34). The blocks are given by their Legendre orders
+`(L, L1)`; a block `(L1, L)` is the transpose of `(L, L1)`.
+
+| Function | Returns |
+|---|---|
+| `get_MF34_MT_list(mat)` | MT251, 254, 291-299 |
+| `is_relative_mf34(mat, mt)`, `get_highest_order(mat, mt)` | IRELCO and NL of the section |
+| `get_orders_list(mat, mt)`, `get_legendre_orders(mat, mt)`, `has_block` | blocks and orders |
+| `get_block_cov(mat, mt, L, L1)` | covariance between orders L and L1 |
+| `get_order_var`, `get_order_std(mat, mt, L, absolute=False)` | variances, std of order L |
+| `get_block_correlations(mat, mt, L, L1, var0=None)` | correlations (var0: variances of a_0 if the tape has no block (0,0)) |
+| `get_full_matrix(mat, mt)` | `(orders, block matrix of all the orders)` |
+| `get_absolute_block_cov(mat, mt, L, L1)` | absolute covariance with the moments of MF3 |
+
+```python
+from endf_userpy.njoy_outputs.errorr import averages, mf34
+
+mat = tapes.read_material("u235_e80_mf34_legord2_il0_2.errorr", "errorr")
+orders, a = averages.get_legendre_moments(mat, 291)   # a_0, a_1, a_2
+print(mf34.get_orders_list(mat, 291))   # [(0,0), (0,1), (0,2), (1,1), ...]
+corr_12 = mf34.get_block_correlations(mat, 291, 1, 2)
+orders, C = mf34.get_full_matrix(mat, 295)            # sigma*a_l, l=0..2
+```
+
+`errorr.mf35` (mfcov 35)
+
+| Function | Returns |
+|---|---|
+| `get_spectrum_cov(mat, mt=18, absolute=False)` | covariance of the spectrum |
+| `get_spectrum_std`, `get_spectrum_correlations` | std, correlations |
+| `zero_sum_check(mat)` | row sums of the absolute matrix / largest element (about 0) |
+
+`errorr.mf40` (mfcov 40). A product is given by its IZAM; a subsection by
+`(MT1, IZAM1)`.
+
+| Function | Returns |
+|---|---|
+| `get_MF40_MT_list(mat)`, `get_MF40_products(mat, mt)` | MTs, products |
+| `get_product_name(izam)` | e.g. "ZA=29064 LFS=0" |
+| `get_subsections_dict(mat, mt, product)` | `{(MAT1, MT1, IZAM1): index}` |
+| `get_product_cov(mat, mt, product, mt1, izam1=None)` | covariance between two productions |
+| `get_product_var`, `get_product_std(mat, mt, product, absolute=False)` | variances, std |
+| `get_product_correlations(mat, mt, product, mt1, izam1=None)` | correlations |
+
+```python
+from endf_userpy.njoy_outputs.errorr import averages, mf40
+
+mat = tapes.read_material("zn_irdff2_mf40.errorr", "errorr")
+for izam in mf40.get_MF40_products(mat, 5):
+    xs = averages.get_averaged_cross_section(mat, 5, product=izam)
+    std = mf40.get_product_std(mat, 5, izam)
+    print(mf40.get_product_name(izam), xs[-1], std[-1])
+```
+
+`errorr.subsections`: `subsection_to_matrix(subsection)` (full matrix of
+the rows of a subsection) and `matrix_to_subsection_rows(cov)` (the rows
+of a subsection from a matrix, to change a tape and write it back).
