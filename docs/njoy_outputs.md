@@ -10,9 +10,9 @@ and plots of them.
 
 Author: Daniel Lopez Aldama, Consultant – IAEA/NDS.
 
-Requirements: numpy, endf-parserpy with the errorr recipes of the
-NJOY2016-IAEA/NDS tapes and the gendf and gamendf recipes (a recent
-version); matplotlib only for the plots.
+Requirements: numpy and scipy (as endf-userpy), endf-parserpy with the
+errorr recipes of the NJOY2016-IAEA/NDS tapes and the gendf and gamendf
+recipes (a recent version); matplotlib only for the plots.
 
 Conventions used in all the modules:
 
@@ -90,6 +90,7 @@ cu64 = tapes.get_section(mat, 40, 5, product=290640.0)
 A material can be changed and written back:
 
 ```python
+mat = tapes.read_material("h1_e81_lanl30_mf33.errorr", "errorr")
 section = tapes.get_section(mat, 3, 1)
 section["SIG"][1] = 1.0
 tapes.write_tape([mat], "changed.errorr", "errorr", overwrite=True)
@@ -149,6 +150,7 @@ the regularization meaningless; `clip=True` sets them to +-1 first. Check
 the report before using the result.
 
 ```python
+ng = header.get_number_of_groups(mat)
 C = mf33.get_covariance_matrix(mat, [2, 18, 102])
 C_reg, report = linalg.regularize_correlations(C)
 print(report)    # delta, correlations above 1, eigenvalues
