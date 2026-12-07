@@ -495,11 +495,30 @@ that several data can be combined in one plot.
 | `plot_legendre_moments(egb, orders, moments, std=None)` | a_l(E) of each order |
 | `plot_angular_curves(mu, values, groups, egb, std=None)` | sigma(mu) of some groups, bands |
 | `plot_angular_map(mu, egb, values, log=False)` | map of sigma(mu, E) |
-| `plot_moments_surface(egb, orders, moments)` | 3D surface a_l(E) |
+| `plot_moments_3d(egb, orders, moments, kind="lines")` | a_l(E) in 3D: one curve per order (`kind="surface"`: a surface); a_0 = 1 left out |
+| `plot_moments_surface(egb, orders, moments)` | the same with `kind="surface"` |
 | `plot_angular_surface(mu, egb, values)` | 3D surface sigma(mu, E) |
 | `plot_matrix_surface(egb, C, egb1=None)` | 3D surface of a matrix |
 | `plot_section_array(mt, X, Y, STD)`, `plot_sub_covcorr(mat, mt, mat1, mt1, egb, C, VMIN, VMAX)` | the routines of `user_cov.py` |
 | `save_pdf(figures, path)`, `close(fig)` | several figures in one PDF |
+| `set_energy_format(style)`, `get_energy_format()` | format of the energy axes of all the plots |
+
+Energy axes: every plot with an energy axis takes `energy_format=`, or
+the format is set for all the plots with `set_energy_format`:
+
+| Style | Axis | Ticks | Label |
+|---|---|---|---|
+| `"power"` (default) | logarithmic | 10^-2, 10^-1, ... | E [eV] |
+| `"sci"` | logarithmic | 1.0E-02, 1.0E-01, ... | E [eV] |
+| `"log10"` | logarithmic | -2, -1, ... | log10 E [eV] |
+
+In the 3D plots the axis holds log10 E (matplotlib has no logarithmic
+3D axes) and the ticks are written in the same three styles.
+
+```python
+plotting.set_energy_format("sci")          # all the plots
+fig = plotting.plot_matrix(egb, corr, energy_format="log10")   # one plot
+```
 
 Example: the capture of H-1 from the PENDF with the group average of
 ERRORR and its uncertainty band, and the correlation matrix.

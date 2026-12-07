@@ -15,8 +15,12 @@ is made; it is not a dependency of endf-userpy).
 2D: multigroup vectors (steps) with uncertainty bands, pointwise cross
 sections, both together, matrices (correlation, covariance, transfer),
 Legendre moments, angular distributions (curves and maps).
-3D: surfaces of Legendre moments a_l(E), of sigma(mu, E) and of
-matrices.
+3D: Legendre moments a_l(E) (curves or surface), surfaces of
+sigma(mu, E) and of matrices.
+
+Energy axes: logarithmic with ticks 10^n (default), 1.0E+n or n
+(log10 E): set_energy_format("power" | "sci" | "log10") for all the
+plots, or energy_format= in each one.
 
 Every function returns the matplotlib Figure; the 2D functions accept
 an `ax` to draw on existing axes (to combine plots). Several figures
@@ -92,6 +96,87 @@ def close(fig):
 
 ###############################################################################
 #
+# Format of the energy axes
+#
+###############################################################################
+
+# format of the energy axes of all the plots (see set_energy_format)
+_ENERGY_FORMAT = {"style": "power"}
+
+# styles of the energy axes
+ENERGY_FORMATS = ("power", "sci", "log10")
+
+
+def set_energy_format(style: str):
+    """
+    Format of the energy axes of all the plots:
+      "power" : logarithmic axis, ticks 10^-2, 10^-1, ... (default)
+      "sci"   : logarithmic axis, ticks 1.0E-02, 1.0E-01, ...
+      "log10" : ticks -2, -1, ... and the label "log10 E [eV]"
+    Each plot also takes energy_format= for itself.
+    """
+
+    if style not in ENERGY_FORMATS:
+        raise ValueError(f"Unknown energy format {style}: {ENERGY_FORMATS}")
+    _ENERGY_FORMAT["style"] = style
+
+
+def get_energy_format() -> str:
+    """
+    The format of the energy axes in use.
+    """
+
+    return _ENERGY_FORMAT["style"]
+
+
+def _energy_label(label: str, style: str) -> str:
+    """
+    Axis label of an energy axis: "E [eV]" becomes "log10 E [eV]" for
+    the style "log10".
+    """
+
+    if style == "log10" and not label.startswith("log10"):
+        return "log10 " + label
+    return label
+
+
+def _format_energy_axis(ax, which: str = "x", style: str = None,
+                        values_are_log10: bool = False):
+    """
+    Ticks of an energy axis in the style asked (see set_energy_format).
+      which            : "x", "y" or "z" (3D)
+      values_are_log10 : the axis holds log10 E (3D plots) instead of E
+                         on a logarithmic scale
+    """
+
+    from matplotlib.ticker import FuncFormatter
+    if style is None:
+        style = get_energy_format()
+    axis = getattr(ax, which + "axis")
+
+    if values_are_log10:
+        # the values of the axis are log10 E
+        if style == "log10":
+            fmt = FuncFormatter(lambda v, pos: f"{v:g}")
+        elif style == "sci":
+            fmt = FuncFormatter(lambda v, pos: f"{10.0**v:.1E}")
+        else:
+            fmt = FuncFormatter(lambda v, pos: f"$10^{{{v:g}}}$")
+        axis.set_major_formatter(fmt)
+        return
+
+    # logarithmic scale of E
+    if style == "log10":
+        fmt = FuncFormatter(lambda v, pos: f"{np.log10(v):g}" if v > 0
+                            else "")
+        axis.set_major_formatter(fmt)
+    elif style == "sci":
+        fmt = FuncFormatter(lambda v, pos: f"{v:.1E}")
+        axis.set_major_formatter(fmt)
+
+
+###############################################################################
+#
 # 2D: vectors
 #
 ###############################################################################
@@ -102,7 +187,8 @@ def plot_group_vector(
     ax=None, label: Optional[str] = None, color: Optional[str] = None,
     per_lethargy: bool = False, skip_initial_zeros: bool = True,
     logx: bool = True, logy: bool = True,
-    xlabel: str = "E [eV]", ylabel: str = "", title: Optional[str] = None
+    xlabel: str = "E [eV]", ylabel: str = "", title: Optional[str] = None,
+    energy_format: Optional[str] = None
 ):
     """
     Multigroup vector as steps, with an uncertainty band +-std if std
@@ -150,6 +236,8 @@ def plot_group_vector(
 
     if logx:
         ax.set_xscale('log')
+        _format_energy_axis(ax, "x", energy_format)
+        xlabel = _energy_label(xlabel, energy_format or get_energy_format())
     if logy and np.any(y > 0):
         ax.set_yscale('log')
     ax.set_xlabel(xlabel)
@@ -167,7 +255,7 @@ def plot_pointwise(
     ax=None, label: Optional[str] = None, color: Optional[str] = None,
     logx: bool = True, logy: bool = True,
     xlabel: str = "E [eV]", ylabel: str = "Cross section [barn]",
-    title: Optional[str] = None
+    title: Optional[str] = None, energy_format: Optional[str] = None
 ):
     """
     Pointwise cross section (lin-lin between the points, all points
@@ -178,6 +266,8 @@ def plot_pointwise(
     ax.plot(energies, xs, linewidth=0.6, label=label, color=color)
     if logx:
         ax.set_xscale('log')
+        _format_energy_axis(ax, "x", energy_format)
+        xlabel = _energy_label(xlabel, energy_format or get_energy_format())
     if logy and np.any(np.asarray(xs) > 0):
         ax.set_yscale('log')
     ax.set_xlabel(xlabel)
@@ -195,7 +285,8 @@ def plot_pointwise_and_groups(
     sigma_g: np.ndarray, std_g: Optional[np.ndarray] = None, *,
     ax=None, labels: Sequence[str] = ("pointwise", "group average"),
     title: Optional[str] = None,
-    ylabel: str = "Cross section [barn]"
+    ylabel: str = "Cross section [barn]",
+    energy_format: Optional[str] = None
 ):
     """
     Pointwise cross section (PENDF) together with its group averages
@@ -204,9 +295,10 @@ def plot_pointwise_and_groups(
 
     fig, ax = _axes(ax)
     plot_pointwise(energies, xs, ax=ax, label=labels[0], color='0.6',
-                   ylabel=ylabel)
+                   ylabel=ylabel, energy_format=energy_format)
     plot_group_vector(egb, sigma_g, std_g, ax=ax, label=labels[1],
-                      color='C3', ylabel=ylabel, skip_initial_zeros=True)
+                      color='C3', ylabel=ylabel, skip_initial_zeros=True,
+                      energy_format=energy_format)
     if title is not None:
         ax.set_title(title)
     return fig
@@ -238,7 +330,7 @@ def plot_matrix(
     vmin: Optional[float] = None, vmax: Optional[float] = None,
     xlabel: str = "E [eV]", ylabel: str = "E' [eV]",
     title: Optional[str] = None, bar_label: Optional[str] = None,
-    skip_initial_zeros: bool = True
+    skip_initial_zeros: bool = True, energy_format: Optional[str] = None
 ):
     """
     Matrix on the group structures as a color map: rows on the y axis
@@ -301,8 +393,11 @@ def plot_matrix(
 
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(ylabel)
+    style = energy_format or get_energy_format()
+    _format_energy_axis(ax, "x", style)
+    _format_energy_axis(ax, "y", style)
+    ax.set_xlabel(_energy_label(xlabel, style))
+    ax.set_ylabel(_energy_label(ylabel, style))
     if title is not None:
         ax.set_title(title)
     if bar_label is None:
@@ -344,7 +439,8 @@ def plot_sub_covcorr(
 def plot_legendre_moments(
     egb: np.ndarray, orders: List[int], moments: np.ndarray,
     std: Optional[np.ndarray] = None, *, ax=None,
-    ylabel: str = "a_l", title: Optional[str] = None
+    ylabel: str = "a_l", title: Optional[str] = None,
+    energy_format: Optional[str] = None
 ):
     """
     Legendre moments a_l(E) of each order as steps (linear y axis),
@@ -356,7 +452,8 @@ def plot_legendre_moments(
         s = None if std is None else std[k]
         plot_group_vector(egb, moments[k], s, ax=ax, logy=False,
                           label=f"l={orders[k]}", ylabel=ylabel,
-                          skip_initial_zeros=False)
+                          skip_initial_zeros=False,
+                          energy_format=energy_format)
     if title is not None:
         ax.set_title(title)
     return fig
@@ -392,7 +489,7 @@ def plot_angular_curves(
 def plot_angular_map(
     mu: np.ndarray, egb: np.ndarray, values: np.ndarray, *, ax=None,
     bar_label: str = "dsigma/dOmega [barn/sr]", log: bool = False,
-    title: Optional[str] = None
+    title: Optional[str] = None, energy_format: Optional[str] = None
 ):
     """
     Map of values(mu, E) [K, NG]: energy groups on the x axis (log),
@@ -417,7 +514,9 @@ def plot_angular_map(
         pcm = ax.pcolormesh(x, edges, values, shading='flat',
                             cmap='viridis')
     ax.set_xscale('log')
-    ax.set_xlabel("E [eV]")
+    style = energy_format or get_energy_format()
+    _format_energy_axis(ax, "x", style)
+    ax.set_xlabel(_energy_label("E [eV]", style))
     ax.set_ylabel("cos(theta)")
     if title is not None:
         ax.set_title(title)
@@ -443,42 +542,98 @@ def _log_midpoints(egb: np.ndarray) -> np.ndarray:
     return np.log10(group_midpoints(x))
 
 
-def plot_moments_surface(
+def _log_bounds(egb: np.ndarray) -> np.ndarray:
+    """
+    log10 of the group bounds (the first bound 0 replaced).
+    """
+
+    x = np.asarray(egb, dtype=float)
+    if x[0] <= 0.0:
+        x = x.copy()
+        x[0] = x[1] / 10.0
+    return np.log10(x)
+
+
+def plot_moments_3d(
     egb: np.ndarray, orders: List[int], moments: np.ndarray, *,
+    kind: str = "lines", skip_constant: bool = True,
     zlabel: str = "a_l", title: Optional[str] = None,
-    elev: float = 25.0, azim: float = -60.0
+    elev: float = 25.0, azim: float = -60.0,
+    energy_format: Optional[str] = None
 ):
     """
-    3D surface of the Legendre moments a_l(E): log10 E, order l, a_l.
+    Legendre moments a_l(E) in 3D: energy (x), order l (y), a_l (z).
+      kind          : "lines", one curve (steps) for each order (default),
+                      or "surface" (the orders joined by a surface)
+      skip_constant : leave out an order whose values are all equal
+                      (a_0 = 1)
     """
 
     fig, ax = _axes3d()
-    X, Y = np.meshgrid(_log_midpoints(egb), np.asarray(orders, dtype=float))
-    ax.plot_surface(X, Y, moments, cmap='viridis', edgecolor='k',
-                    linewidth=0.2)
-    ax.set_xlabel("log10 E [eV]")
+    style = energy_format or get_energy_format()
+    x = _log_bounds(egb)
+
+    # orders to be plotted
+    keep = []
+    for k in range(len(orders)):
+        values = moments[k]
+        if skip_constant and np.allclose(values, values[0]):
+            continue
+        keep.append(k)
+
+    if kind == "surface":
+        X, Y = np.meshgrid(_log_midpoints(egb),
+                           np.asarray([orders[k] for k in keep], dtype=float))
+        Z = np.array([moments[k] for k in keep])
+        ax.plot_surface(X, Y, Z, cmap='viridis', edgecolor='k',
+                        linewidth=0.2)
+    else:
+        for k in keep:
+            # steps: each value from the lower to the upper bound
+            xs = np.repeat(x, 2)[1:-1]
+            zs = np.repeat(moments[k], 2)
+            ys = np.full(len(xs), float(orders[k]))
+            ax.plot(xs, ys, zs, linewidth=1.2, label=f"l={orders[k]}")
+        ax.legend()
+
+    ax.set_xlim(x[0], x[-1])
+    _format_energy_axis(ax, "x", style, values_are_log10=True)
+    ax.set_xlabel(_energy_label("E [eV]", style))
     ax.set_ylabel("Legendre order l")
     ax.set_zlabel(zlabel)
-    ax.set_yticks(orders)
+    ax.set_yticks([orders[k] for k in keep])
     ax.view_init(elev=elev, azim=azim)
     if title is not None:
         ax.set_title(title)
     return fig
 
 
+def plot_moments_surface(egb, orders, moments, **kwargs):
+    """
+    3D surface of the Legendre moments (plot_moments_3d with
+    kind="surface").
+    """
+
+    return plot_moments_3d(egb, orders, moments, kind="surface", **kwargs)
+
+
 def plot_angular_surface(
     mu: np.ndarray, egb: np.ndarray, values: np.ndarray, *,
     zlabel: str = "dsigma/dOmega [barn/sr]", title: Optional[str] = None,
-    elev: float = 25.0, azim: float = -60.0
+    elev: float = 25.0, azim: float = -60.0,
+    energy_format: Optional[str] = None
 ):
     """
-    3D surface of values(mu, E) [K, NG]: log10 E, cosine, value.
+    3D surface of values(mu, E) [K, NG]: energy (x), cosine (y), value.
     """
 
     fig, ax = _axes3d()
+    style = energy_format or get_energy_format()
     X, Y = np.meshgrid(_log_midpoints(egb), np.asarray(mu, dtype=float))
     ax.plot_surface(X, Y, values, cmap='viridis', edgecolor='none')
-    ax.set_xlabel("log10 E [eV]")
+    ax.set_xlim(X.min(), X.max())
+    _format_energy_axis(ax, "x", style, values_are_log10=True)
+    ax.set_xlabel(_energy_label("E [eV]", style))
     ax.set_ylabel("cos(theta)")
     ax.set_zlabel(zlabel)
     ax.view_init(elev=elev, azim=azim)
@@ -490,21 +645,27 @@ def plot_angular_surface(
 def plot_matrix_surface(
     egb: np.ndarray, C: np.ndarray, egb1: Optional[np.ndarray] = None, *,
     zlabel: str = "", title: Optional[str] = None,
-    elev: float = 30.0, azim: float = -60.0
+    elev: float = 30.0, azim: float = -60.0,
+    energy_format: Optional[str] = None
 ):
     """
-    3D surface of a matrix on the group structures: log10 E of the
-    columns (x), log10 E of the rows (y), value (z).
+    3D surface of a matrix on the group structures: energy of the
+    columns (x), energy of the rows (y), value (z).
     """
 
     if egb1 is None:
         egb1 = egb
     fig, ax = _axes3d()
+    style = energy_format or get_energy_format()
     X, Y = np.meshgrid(_log_midpoints(egb1), _log_midpoints(egb))
     ax.plot_surface(X, Y, np.asarray(C), cmap='seismic_r',
                     edgecolor='none')
-    ax.set_xlabel("log10 E [eV]")
-    ax.set_ylabel("log10 E' [eV]")
+    ax.set_xlim(X.min(), X.max())
+    ax.set_ylim(Y.min(), Y.max())
+    _format_energy_axis(ax, "x", style, values_are_log10=True)
+    _format_energy_axis(ax, "y", style, values_are_log10=True)
+    ax.set_xlabel(_energy_label("E [eV]", style))
+    ax.set_ylabel(_energy_label("E' [eV]", style))
     ax.set_zlabel(zlabel)
     ax.view_init(elev=elev, azim=azim)
     if title is not None:
