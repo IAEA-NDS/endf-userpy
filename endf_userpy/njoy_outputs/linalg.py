@@ -192,3 +192,107 @@ def sandwich(S: np.ndarray, COV: np.ndarray, S1: np.ndarray = None
     if S1 is None:
         S1 = S
     return np.atleast_2d(S) @ COV @ np.atleast_2d(S1).T
+
+
+def split_block_matrix(M: np.ndarray, keys: List, sizes: List[int]
+                       ) -> Dict[Tuple, np.ndarray]:
+    """
+    Blocks {(a, b): matrix} of a block matrix (the inverse of
+    block_matrix), keys and sizes in the order of the blocks.
+    """
+
+    offsets = [0]
+    for n in sizes:
+        offsets.append(offsets[-1] + n)
+    blocks = {}
+    for ia in range(len(keys)):
+        for ib in range(len(keys)):
+            ra = slice(offsets[ia], offsets[ia+1])
+            rb = slice(offsets[ib], offsets[ib+1])
+            blocks[(keys[ia], keys[ib])] = M[ra, rb].copy()
+    return blocks
+
+
+def regularize_correlations(C: np.ndarray, eps: float = 1.0e-3,
+                            clip: bool = False
+                            ) -> Tuple[np.ndarray, Dict]:
+    """
+    Regularization of a covariance matrix whose correlation matrix has
+    eigenvalues below -eps times the largest one (not positive
+    semi-definite), as ERRORR of NJOY2016-IAEA/NDS does with ireg=1, but
+    on the whole matrix given (e.g. the joint matrix of several
+    reactions with their cross blocks, or of all the Legendre orders):
+
+      1. negative variances are taken in absolute value;
+      2. R' = (R + delta I) / (1 + delta), delta = -lowest + eps*largest,
+         R the correlation matrix of the rows with a variance > 0: the
+         variances are not changed and all the correlations are divided
+         by 1 + delta; the lowest eigenvalue of R' is
+         eps*largest/(1+delta) > 0.
+
+    Correlations with |r| > 1 (impossible; e.g. cross blocks of two
+    reactions not consistent with their variances) make delta large and
+    the regularization meaningless: they are counted in the report and,
+    only with clip=True, set to +-1 before step 2.
+
+    Rows with zero variance are left as they are. Returns the new
+    covariance matrix and a report {'negative_variances',
+    'correlations_above_1', 'max_abs_correlation', 'lowest', 'largest',
+    'delta', 'lowest_after'} (delta = 0: no change of the correlations).
+    """
+
+    C = (np.asarray(C, dtype=float) + np.asarray(C, dtype=float).T) / 2.0
+    C = C.copy()
+    report = {}
+
+    # negative variances in absolute value
+    n = C.shape[0]
+    negative = 0
+    for i in range(n):
+        if C[i, i] < 0.0:
+            C[i, i] = -C[i, i]
+            negative = negative + 1
+    report['negative_variances'] = negative
+
+    # correlation matrix of the rows with a variance > 0
+    keep = np.nonzero(np.diag(C) > 0.0)[0]
+    std = np.sqrt(np.diag(C)[keep])
+    R = C[np.ix_(keep, keep)] / np.outer(std, std)
+
+    # impossible correlations |r| > 1
+    above = np.abs(R) > 1.0 + 1.0e-6
+    report['correlations_above_1'] = int(np.sum(above) // 2)
+    report['max_abs_correlation'] = float(np.max(np.abs(R))) \
+        if R.size > 0 else 0.0
+    if clip:
+        R = np.clip(R, -1.0, 1.0)
+        C[np.ix_(keep, keep)] = R * np.outer(std, std)
+
+    w = np.linalg.eigvalsh(R)
+    report['lowest'] = float(w[0]) if len(w) > 0 else 0.0
+    report['largest'] = float(w[-1]) if len(w) > 0 else 0.0
+    report['delta'] = 0.0
+    report['lowest_after'] = report['lowest']
+    if len(w) == 0 or w[0] >= -eps * w[-1]:
+        return C, report
+
+    # R' = (R + delta I) / (1 + delta)
+    delta = -w[0] + eps * w[-1]
+    R_new = (R + delta * np.eye(len(keep))) / (1.0 + delta)
+    C[np.ix_(keep, keep)] = R_new * np.outer(std, std)
+    report['delta'] = float(delta)
+    report['lowest_after'] = float(eps * w[-1] / (1.0 + delta))
+    return C, report
+
+
+def add_to_diagonal(C: np.ndarray, fraction: float) -> np.ndarray:
+    """
+    Simple regularization: each variance increased by a small fraction
+    of itself, C[i,i] (1 + fraction); the covariances are not changed
+    (the correlations decrease by 1/(1+fraction)).
+    """
+
+    C = np.asarray(C, dtype=float).copy()
+    for i in range(C.shape[0]):
+        C[i, i] = C[i, i] * (1.0 + fraction)
+    return C

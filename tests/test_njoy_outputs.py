@@ -457,3 +457,29 @@ def test_plots(tmp_path):
     with pytest.raises(ValueError):
         plotting.set_energy_format("other")
     assert plotting.get_energy_format() == "power"
+
+
+def test_regularization():
+    from endf_userpy.njoy_outputs import linalg
+    # correlation matrix with a negative eigenvalue (three variables)
+    R = np.array([[1.0, 0.9, -0.9], [0.9, 1.0, 0.9], [-0.9, 0.9, 1.0]])
+    std = np.array([1.0, 2.0, 3.0])
+    C = R * np.outer(std, std)
+    assert not linalg.is_positive_semidefinite(C)
+    C_reg, report = linalg.regularize_correlations(C)
+    assert report['delta'] > 0.0
+    assert report['correlations_above_1'] == 0
+    assert np.allclose(np.diag(C_reg), np.diag(C))
+    assert linalg.is_positive_semidefinite(C_reg)
+    # a correlation above 1 is counted, and clipped only on request
+    bad = C.copy()
+    bad[0, 1] = bad[1, 0] = 3.0
+    C2, report2 = linalg.regularize_correlations(bad)
+    assert report2['correlations_above_1'] == 1
+    C3, report3 = linalg.regularize_correlations(bad, clip=True)
+    assert report3['delta'] < report2['delta']
+    # blocks and back
+    blocks = linalg.split_block_matrix(C_reg, [1, 2], [2, 1])
+    assert np.allclose(linalg.block_matrix(blocks, [1, 2], [2, 1]), C_reg)
+    assert np.allclose(np.diag(linalg.add_to_diagonal(C, 0.1)),
+                       1.1 * np.diag(C))

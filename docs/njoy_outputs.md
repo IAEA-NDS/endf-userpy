@@ -131,6 +131,29 @@ print(groups.find_group(egb, 14.0e6))      # 2
 | `nonzero_submatrix(C)` | the rows and columns with a non-zero variance |
 | `nearest_spd_matrix(C)` | nearest symmetric positive definite matrix (Higham, 1988) |
 | `sandwich(S, COV, S1=None)` | `S COV S1^T`, uncertainty of linear responses |
+| `split_block_matrix(M, keys, sizes)` | blocks `{(a, b): matrix}` of a block matrix |
+| `regularize_correlations(C, eps=1e-3, clip=False)` | `(C', report)`: R' = (R + delta I)/(1 + delta) on the whole matrix given |
+| `add_to_diagonal(C, fraction)` | variances increased by a fraction of themselves |
+
+Regularization. ERRORR of NJOY2016-IAEA/NDS (ireg=1) regularizes only
+the matrix of each reaction with itself (MF34 with legord>1: the joint
+matrix of the orders l >= 1); the joint matrix of several reactions can
+then remain not positive semi-definite. `regularize_correlations`
+applies the same method to the whole matrix given (several reactions
+with their cross blocks, all the Legendre orders): negative variances in
+absolute value, the variances kept and all the correlations divided by
+1 + delta. It is never applied automatically. Its report gives the
+number of correlations with |r| > 1 and the largest |r|: such values
+(cross blocks not consistent with the variances) make delta large and
+the regularization meaningless; `clip=True` sets them to +-1 first. Check
+the report before using the result.
+
+```python
+C = mf33.get_covariance_matrix(mat, [2, 18, 102])
+C_reg, report = linalg.regularize_correlations(C)
+print(report)    # delta, correlations above 1, eigenvalues
+blocks = linalg.split_block_matrix(C_reg, [2, 18, 102], [ng] * 3)
+```
 
 Example: the relative uncertainty of a one-group response from a
 relative covariance matrix and relative sensitivities.
