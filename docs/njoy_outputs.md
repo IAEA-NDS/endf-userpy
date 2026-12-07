@@ -40,6 +40,7 @@ Conventions used in all the modules:
 8. [Angular distributions and their covariances: `angular`](#8-angular-distributions-and-their-covariances-angular)
 9. [Plots: `plotting`](#9-plots-plotting)
 10. [Running NJOY: `njoy_input`, `njoy_run`](#10-running-njoy-njoy_input-njoy_run)
+11. [Examples](#11-examples)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -658,3 +659,30 @@ print(mf34.get_orders_list(mat, 295))
 `njoy_codes`: the names of the group structures, weight functions and
 covariance files and their NJOY codes, library names from NLIB, NVER and
 LREL. `files`: path and file operations used by `run_njoy`.
+
+## 11. Examples
+
+The scripts of `examples/njoy_outputs` use the small test tapes of
+`tests/data/njoy_outputs` and write their tables (`.txt`) and plots
+(`.pdf`) to `examples/njoy_outputs/output`. Run them from that
+directory:
+
+```
+cd examples/njoy_outputs
+python 01_pendf.py
+```
+
+| Script | Tapes | Tables and plots |
+|---|---|---|
+| `01_pendf.py` | PENDF of H-1, URR of Zn-64 | cross sections at chosen energies, group averages with two weights, pointwise plots; self-shielding factors, probability tables |
+| `02_errorr_mf31_mf33.py` | ERRORR MF33 of H-1, MF31 of U-235 | cross sections and uncertainties, correlation matrices, block matrix of all the reactions and its eigenvalues; nu-bar and its uncertainties |
+| `03_errorr_mf34.py` | ERRORR MF34 of U-235 (legord=2, il0=2, and LANL legord=1) | Legendre moments and their std, correlations of the orders, sigma(mu, E) and its uncertainty (curves, maps, 3D) |
+| `04_errorr_mf35_mf40.py` | ERRORR MF35 of U-235, MF40 of Zn | fission spectrum and its uncertainties and correlations; productions of Cu-64 and Cu-67 |
+| `05_gendf.py` | GENDF of H-1, U-233, He-4; GAMINR of H-1 | cross sections and flux, elastic matrix (checks against MF3), secondary spectra; prompt and delayed spectra; two temperatures; photo-atomic data |
+| `06_combined.py` | PENDF, GENDF and ERRORR of H-1 | pointwise cross section with the ERRORR average and band; averages of PENDF, GROUPR and ERRORR with their ratios |
+| `07_run_njoy_covariances.py` | any ENDF file and an NJOY executable | runs NJOY for the covariances asked and writes tables and plots of the ERRORR tape (`user_cov.py` for all the kinds of covariances) |
+
+```
+python 07_run_njoy_covariances.py n-092_U_235.endf /opt/njoy/njoy \
+    --mf-cov out_angle --e-struct lanl_30 --legord 2 --il0 2 --absolute
+```

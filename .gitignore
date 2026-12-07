@@ -33,3 +33,6 @@ venv/
 
 # Claude Code worktrees created inside the repository
 .claude/worktrees/
+
+# output of the examples of endf_userpy.njoy_outputs
+examples/njoy_outputs/output/

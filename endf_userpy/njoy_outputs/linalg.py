@@ -116,9 +116,11 @@ def eigenvalues(C: np.ndarray) -> np.ndarray:
     return np.linalg.eigvalsh(A)
 
 
-def is_positive_semidefinite(C: np.ndarray, rtol: float = 1.0e-10) -> bool:
+def is_positive_semidefinite(C: np.ndarray, rtol: float = 1.0e-6) -> bool:
     """
-    True if no eigenvalue is below -rtol times the largest eigenvalue.
+    True if no eigenvalue is below -rtol times the largest eigenvalue
+    (the default rtol allows the round-off of data with 7 digits, as on
+    ENDF tapes).
     """
 
     w = eigenvalues(C)

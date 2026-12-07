@@ -208,13 +208,12 @@ def angular_std(C_mu: np.ndarray) -> np.ndarray:
 
 def integrate_over_cosine(mu: np.ndarray, values: np.ndarray) -> np.ndarray:
     """
-    2 pi int_{-1}^{1} values(mu, E) dmu (trapezoidal rule on the mu
-    grid): the angle-integrated value of each energy (check: sigma).
+    2 pi int_{-1}^{1} values(mu, E) dmu (Simpson rule on the mu grid,
+    exact for the Legendre series up to order 3 on an odd number of
+    equidistant points): the angle-integrated value of each energy
+    (check: sigma).
     """
 
-    # numpy >= 2 has trapezoid, older versions trapz
-    if hasattr(np, "trapezoid"):
-        integral = np.trapezoid(values, mu, axis=0)
-    else:
-        integral = np.trapz(values, mu, axis=0)
+    from scipy.integrate import simpson
+    integral = simpson(values, x=mu, axis=0)
     return 2.0 * np.pi * integral
