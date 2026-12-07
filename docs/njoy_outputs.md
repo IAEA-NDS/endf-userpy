@@ -37,6 +37,8 @@ Conventions used in all the modules:
 5. [PENDF: `pendf.pointwise` and `pendf.urr`](#5-pendf-pendfpointwise-and-pendfurr)
 6. [ERRORR covariance tapes: `errorr`](#6-errorr-covariance-tapes-errorr)
 7. [GENDF tapes of GROUPR and GAMINR: `gendf`](#7-gendf-tapes-of-groupr-and-gaminr-gendf)
+8. [Angular distributions and their covariances: `angular`](#8-angular-distributions-and-their-covariances-angular)
+9. [Plots: `plotting`](#9-plots-plotting)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -438,4 +440,98 @@ flux = vectors.get_flux(mat)
 chi = spectra.chi_from_matrix(mat, flux)
 lam, chid = spectra.get_delayed_spectra(mat)
 fractions, family_spectra = spectra.delayed_family_fractions(chid)
+```
+
+## 8. Angular distributions and their covariances: `angular`
+
+With the moments a_l(E) (a_0 = 1) and the cross section sigma(E):
+f(mu, E) = sum_l (2l+1)/2 P_l(mu) a_l(E) and
+sigma(mu, E) = sigma(E) f(mu, E) / (2 pi) in barn/sr. Arrays: cosines
+k, energy groups i, orders l.
+
+| Function | Returns |
+|---|---|
+| `legendre_polynomials(mu, nmax)`, `angular_coefficients(mu, nmax)` | P_l(mu), (2l+1)/2 P_l(mu) |
+| `moments_with_a0(orders, moments)` | `[NG, nmax+1]` with a_0 = 1, from `averages.get_legendre_moments` |
+| `angular_distribution(mu, a)`, `differential_cross_section(mu, sigma, a)` | f(mu, E), sigma(mu, E) `[K, NG]` |
+| `angular_xs_and_covariance(mu, sigma, a, C_sigma, C_a, C_sa=None)` | sigma(mu, E) and its covariance `[K, NG, K, NG]` from sigma, a_l and their covariances (first order) |
+| `angular_xs_from_components(mu, s, C_s=None)` | the same from the components s_l = sigma a_l (MT295, MT296; exact, linear) |
+| `order_blocks_to_array(orders, matrix)` | `[NG, NG, nmax+1, nmax+1]` from `mf34.get_full_matrix` |
+| `angular_std(C_mu)` | std of sigma(mu, E) `[K, NG]` |
+| `integrate_over_cosine(mu, values)` | 2 pi times the integral over mu (check: sigma) |
+
+The two ways agree for the il0=2 tape of U-235 (ENDF/B-VIII.0, LANL 30
+groups, legord=2): sigma(mu, E) within 1e-8 and its std within 2e-5 in
+the median (0.5% at most, from the different weights of the group
+collapse in ERRORR). A series cut at a low order can give negative
+values at some angles (e.g. U-235 elastic above 1 MeV with legord=2).
+
+```python
+import numpy as np
+from endf_userpy.njoy_outputs import tapes, angular
+from endf_userpy.njoy_outputs.errorr import averages, mf34
+
+mat = tapes.read_material("u235_e80_mf34_legord2_il0_2.errorr", "errorr")
+orders, s = averages.get_legendre_moments(mat, 295)    # sigma*a_l
+orders, M = mf34.get_full_matrix(mat, 295)
+C_s = angular.order_blocks_to_array(orders, M)
+mu = np.linspace(-1.0, 1.0, 41)
+sigma_mu, C_mu = angular.angular_xs_from_components(mu, s.T, C_s)
+std_mu = angular.angular_std(C_mu)
+```
+
+## 9. Plots: `plotting`
+
+matplotlib is imported only when a plot is made. Every function returns
+the Figure; the 2D functions take `ax=` to draw on existing axes, so
+that several data can be combined in one plot.
+
+| Function | Plot |
+|---|---|
+| `plot_group_vector(egb, values, std=None, per_lethargy=False, ...)` | multigroup vector as steps, band +-std |
+| `plot_pointwise(energies, xs, ...)` | pointwise cross section |
+| `plot_pointwise_and_groups(energies, xs, egb, sigma_g, std_g=None)` | pointwise (PENDF) with its group averages and band (GENDF, ERRORR) |
+| `plot_matrix(egb, C, egb1=None, kind="correlation")` | color map; kind `"correlation"`, `"covariance"`, `"transfer"` (log colors) |
+| `plot_legendre_moments(egb, orders, moments, std=None)` | a_l(E) of each order |
+| `plot_angular_curves(mu, values, groups, egb, std=None)` | sigma(mu) of some groups, bands |
+| `plot_angular_map(mu, egb, values, log=False)` | map of sigma(mu, E) |
+| `plot_moments_surface(egb, orders, moments)` | 3D surface a_l(E) |
+| `plot_angular_surface(mu, egb, values)` | 3D surface sigma(mu, E) |
+| `plot_matrix_surface(egb, C, egb1=None)` | 3D surface of a matrix |
+| `plot_section_array(mt, X, Y, STD)`, `plot_sub_covcorr(mat, mt, mat1, mt1, egb, C, VMIN, VMAX)` | the routines of `user_cov.py` |
+| `save_pdf(figures, path)`, `close(fig)` | several figures in one PDF |
+
+Example: the capture of H-1 from the PENDF with the group average of
+ERRORR and its uncertainty band, and the correlation matrix.
+
+```python
+from endf_userpy.njoy_outputs import tapes, plotting
+from endf_userpy.njoy_outputs.pendf import pointwise
+from endf_userpy.njoy_outputs.errorr import header, averages, mf33
+
+pendf = tapes.read_material("h1_e81.pendf", "pendf")
+cov = tapes.read_material("h1_e81_lanl30_mf33.errorr", "errorr")
+energies, xs = pointwise.get_pointwise_xs(pendf, 102)
+egb = header.get_cov_energy_grid(cov)
+sigma_g = averages.get_averaged_cross_section(cov, 102)
+std_g = mf33.get_std(cov, 102, absolute=True)
+
+figures = []
+figures.append(plotting.plot_pointwise_and_groups(energies, xs, egb,
+                                                  sigma_g, std_g))
+figures.append(plotting.plot_matrix(egb,
+                                    mf33.get_correlations(cov, 102, 102)))
+plotting.save_pdf(figures, "h1_capture.pdf")
+```
+
+Two products on the same axes:
+
+```python
+fig = None
+for izam in mf40.get_MF40_products(mat, 5):
+    ax = None if fig is None else fig.axes[0]
+    fig = plotting.plot_group_vector(
+        egb, averages.get_averaged_cross_section(mat, 5, izam),
+        mf40.get_product_std(mat, 5, izam, absolute=True),
+        ax=ax, label=mf40.get_product_name(izam), ylabel="barn")
 ```
