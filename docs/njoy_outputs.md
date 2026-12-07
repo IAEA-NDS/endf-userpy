@@ -39,6 +39,7 @@ Conventions used in all the modules:
 7. [GENDF tapes of GROUPR and GAMINR: `gendf`](#7-gendf-tapes-of-groupr-and-gaminr-gendf)
 8. [Angular distributions and their covariances: `angular`](#8-angular-distributions-and-their-covariances-angular)
 9. [Plots: `plotting`](#9-plots-plotting)
+10. [Running NJOY: `njoy_input`, `njoy_run`](#10-running-njoy-njoy_input-njoy_run)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -554,3 +555,68 @@ for izam in mf40.get_MF40_products(mat, 5):
         mf40.get_product_std(mat, 5, izam, absolute=True),
         ax=ax, label=mf40.get_product_name(izam), ylabel="barn")
 ```
+
+## 10. Running NJOY: `njoy_input`, `njoy_run`
+
+The routines of `user_cov.py`, with the options of ERRORR of
+NJOY2016-IAEA/NDS. `setting_njoy_input_options` builds a dictionary of
+options from the ENDF dictionary of the material;
+`create_njoy_input_file` writes `njoy.inp` (MODER, RECONR, BROADR if
+the temperature is higher than that of the evaluation, GROUPR when
+ERRORR needs it or the user asks for a GENDF tape, ERRORR, COVR and
+VIEWR, and MODER for the ASCII tapes); `run_njoy` runs NJOY in the
+working directory and returns the paths of the tapes.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `mf_cov` | `"xs"` (MF33 with MF32), `"nubar"` (MF31), `"out_angle"` (MF34), `"out_energy"` (MF35), `"production"` (MF40) | `"xs"` |
+| `e_struct` | group structure (`njoy_codes.GROUP_STRUCTURES`); `"evaluator"`: the user grid `e_grid` with the covariance energies (ign=-1), `"arbitrary"`: `e_grid` | `"evaluator"` |
+| `ave_flux` | weight function (`njoy_codes.WEIGHT_FUNCTIONS`) | `"const"` |
+| `rel_cov` | relative (True) or absolute covariances | True |
+| `temp`, `tol`, `sig0` | temperature (K), RECONR/BROADR tolerance, sigma zero(s) | 0, 0.001, 1e10 |
+| `legord`, `mt34`, `il0` | MF34: highest order, reaction (2 or 51), cross section - angle correlation (0, 1, 2) | 1, 2, 0 |
+| `efmean` | MF35: incident energy (eV) | 2e6 |
+| `irespr`, `dap`, `ireg`, `ndop`, `npg` | MF32 method, scattering radius uncertainty, regularization, Doppler broadened sensitivities | 1, 0, 0, 0, 0 |
+| `groupr_nubar` | MF31 from a GENDF tape (False: from MF1 and the PENDF, NJOY2016-IAEA/NDS only) | True |
+| `gendf`, `gendf_reactions`, `lord` | also a GENDF tape of these GROUPR reaction cards | False, `["3/", "6/"]`, 3 |
+| `plots` | COVR and VIEWR (PostScript) | True |
+| `njoy_path`, `wrk_dir` | NJOY executable, working directory | `/NJOY2016/njoy2016.exe`, current |
+
+The entries of ERRORR card 7 (ireg, mt34, il0) and card 3 (ndop, npg)
+are written only when they differ from their defaults, so that the
+input of the default options is also an input of LANL NJOY2016.
+
+Notes:
+
+- With il0=2 ERRORR runs twice (MF33 on the union grid, then MF34 with
+  the first tape on nin), both with the averages of the PENDF tape: no
+  GROUPR tape is used for them.
+- MF35 and MF40 need a GROUPR tape with the groups of ERRORR: the
+  evaluator grid (ign=-1), on which ERRORR adds the covariance energies,
+  is refused for them.
+- MF40 uses the MF10 productions of GROUPR only (`10/`).
+
+`run_njoy` returns `{'NAME', 'VERSION', 'RETURNCODE', 'MFCOV', 'LST',
+'LOG', 'OUT', 'COV', 'PS', 'PENDF', 'GENDF', 'IGN', 'IWT', 'IREL'}` (the
+tapes produced).
+
+```python
+from endf_parserpy import EndfParserFactory
+from endf_userpy.njoy_outputs import njoy_input, njoy_run, tapes
+from endf_userpy.njoy_outputs.errorr import mf34
+
+d_endf = EndfParserFactory.create().parsefile("n-092_U_235.endf")
+options = njoy_input.setting_njoy_input_options(
+    d_endf, mf_cov="out_angle", e_struct="lanl_30", ave_flux="thermal",
+    legord=2, il0=2, rel_cov=False,
+    njoy_path="/opt/njoy/njoy", wrk_dir="u235_mf34")
+results = njoy_run.run_njoy(d_endf, options)
+print(results["VERSION"], results["RETURNCODE"])
+
+mat = tapes.read_material(results["COV"], "errorr")
+print(mf34.get_orders_list(mat, 295))
+```
+
+`njoy_codes`: the names of the group structures, weight functions and
+covariance files and their NJOY codes, library names from NLIB, NVER and
+LREL. `files`: path and file operations used by `run_njoy`.
