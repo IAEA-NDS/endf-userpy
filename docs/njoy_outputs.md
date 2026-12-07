@@ -501,6 +501,14 @@ that several data can be combined in one plot.
 | `plot_angular_surface(mu, egb, values)` | 3D surface sigma(mu, E) |
 | `plot_matrix_surface(egb, C, egb1=None)` | 3D surface of a matrix |
 | `plot_section_array(mt, X, Y, STD)`, `plot_sub_covcorr(mat, mt, mat1, mt1, egb, C, VMIN, VMAX)` | the routines of `user_cov.py` |
+| `plot_with_relative_uncertainty(egb, values, std, std_is_relative=False)` | two panels: values with band, relative std in % |
+| `plot_comparison(egb, vectors, labels, reference=0, std_reference=None, pointwise=None)` | vectors on the same groups and their ratios to a reference, with its uncertainty band; optional pointwise curve |
+| `plot_uncertainty_summary(egb, {label: rel_std})` | relative std of several quantities |
+| `plot_block_matrix(C, labels, sizes, kind="correlation")` | block matrix of several reactions or orders, blocks separated and labelled |
+| `plot_eigenvalues(C)` | eigenvalues by absolute value, negative ones in red |
+| `plot_self_shielding(table, reaction)`, `plot_probability_table(tables, node)` | URR self-shielding factors per sigma zero, probability table of a node |
+| `plot_outgoing_spectra(M, egb2, groups, egb)` | secondary spectra of some incident groups |
+| `plot_angular_uncertainty_map(mu, egb, values, std, vmax=None)` | relative std of sigma(mu, E); colors up to the 98th percentile by default |
 | `save_pdf(figures, path)`, `close(fig)` | several figures in one PDF |
 | `set_energy_format(style)`, `get_energy_format()` | format of the energy axes of all the plots |
 
@@ -542,6 +550,35 @@ figures.append(plotting.plot_pointwise_and_groups(energies, xs, egb,
 figures.append(plotting.plot_matrix(egb,
                                     mf33.get_correlations(cov, 102, 102)))
 plotting.save_pdf(figures, "h1_capture.pdf")
+```
+
+Fission of U-235 with its relative uncertainty, the correlations of
+four reactions and their eigenvalues:
+
+```python
+from endf_userpy.njoy_outputs import linalg
+
+xs = averages.get_averaged_cross_section(mat, 18)
+fig1 = plotting.plot_with_relative_uncertainty(
+    egb, xs, mf33.get_std(mat, 18), std_is_relative=True)
+mts = [2, 4, 18, 102]
+C = mf33.get_covariance_matrix(mat, mts)
+fig2 = plotting.plot_block_matrix(linalg.correlation_from_covariance(C),
+                                  [f"MT{mt}" for mt in mts], [len(egb)-1]*4)
+fig3 = plotting.plot_eigenvalues(C)
+```
+
+Group averages of PENDF (own), GENDF and ERRORR with the PENDF curve
+and the uncertainty band of ERRORR around the ratio 1:
+
+```python
+own, flux = pointwise.group_average(energies, xs, egb, "1/e")
+fig = plotting.plot_comparison(
+    egb, [vectors.get_cross_section(gendf, 102),
+          averages.get_averaged_cross_section(cov, 102), own],
+    ["GENDF", "ERRORR", "PENDF average"],
+    std_reference=mf33.get_std(cov, 102),
+    pointwise=(energies, xs, "PENDF"))
 ```
 
 Two products on the same axes:

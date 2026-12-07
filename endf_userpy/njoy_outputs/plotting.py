@@ -489,7 +489,8 @@ def plot_angular_curves(
 def plot_angular_map(
     mu: np.ndarray, egb: np.ndarray, values: np.ndarray, *, ax=None,
     bar_label: str = "dsigma/dOmega [barn/sr]", log: bool = False,
-    title: Optional[str] = None, energy_format: Optional[str] = None
+    title: Optional[str] = None, energy_format: Optional[str] = None,
+    vmin: Optional[float] = None, vmax: Optional[float] = None
 ):
     """
     Map of values(mu, E) [K, NG]: energy groups on the x axis (log),
@@ -509,10 +510,11 @@ def plot_angular_map(
     if log:
         masked = np.ma.masked_less_equal(values, 0.0)
         pcm = ax.pcolormesh(x, edges, masked, shading='flat',
-                            norm=LogNorm(), cmap='viridis')
+                            norm=LogNorm(vmin=vmin, vmax=vmax),
+                            cmap='viridis')
     else:
         pcm = ax.pcolormesh(x, edges, values, shading='flat',
-                            cmap='viridis')
+                            cmap='viridis', vmin=vmin, vmax=vmax)
     ax.set_xscale('log')
     style = energy_format or get_energy_format()
     _format_energy_axis(ax, "x", style)
@@ -671,3 +673,315 @@ def plot_matrix_surface(
     if title is not None:
         ax.set_title(title)
     return fig
+
+
+###############################################################################
+#
+# Combinations: uncertainties, comparisons, block matrices, eigenvalues
+#
+###############################################################################
+
+def plot_with_relative_uncertainty(
+    egb: np.ndarray, values: np.ndarray, std: np.ndarray, *,
+    std_is_relative: bool = False, label: Optional[str] = None,
+    ylabel: str = "Cross section [barn]", title: Optional[str] = None,
+    per_lethargy: bool = False, logy: bool = True,
+    energy_format: Optional[str] = None
+):
+    """
+    Two panels with a common energy axis: the multigroup values with
+    their band +-std (top) and the relative standard deviation in %
+    (bottom).
+      std_is_relative : std is relative (fraction) instead of absolute
+    """
+
+    plt = _pyplot()
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, sharex=True, figsize=(7.0, 6.0),
+        gridspec_kw={'height_ratios': [2, 1]}
+    )
+    values = np.asarray(values, dtype=float)
+    std = np.asarray(std, dtype=float)
+
+    # absolute and relative standard deviations
+    if std_is_relative:
+        rel = std
+        absolute = std * np.abs(values)
+    else:
+        absolute = std
+        rel = np.zeros(len(values))
+        nonzero = values != 0.0
+        rel[nonzero] = std[nonzero] / np.abs(values[nonzero])
+
+    plot_group_vector(egb, values, absolute, ax=ax1, label=label,
+                      ylabel=ylabel, per_lethargy=per_lethargy, logy=logy,
+                      xlabel="", energy_format=energy_format)
+    plot_group_vector(egb, rel * 100.0, ax=ax2, ylabel="rel. std [%]",
+                      logy=False, color='C3', energy_format=energy_format)
+    if title is not None:
+        ax1.set_title(title)
+    fig.tight_layout()
+    return fig
+
+
+def plot_comparison(
+    egb: np.ndarray, vectors: Sequence[np.ndarray], labels: Sequence[str],
+    *, reference: int = 0, std_reference: Optional[np.ndarray] = None,
+    pointwise: Optional[tuple] = None,
+    ylabel: str = "Cross section [barn]", title: Optional[str] = None,
+    logy: bool = True, energy_format: Optional[str] = None
+):
+    """
+    Several multigroup vectors on the same groups (top) and their ratios
+    to the reference vector (bottom), with the band +-std_reference
+    (relative, fraction) of the reference around 1.
+      pointwise : optional (energies, xs, label) drawn in the top panel
+                  (e.g. the PENDF cross section)
+    Typical use: group averages of PENDF, GENDF and ERRORR; two
+    libraries; two versions of NJOY.
+    """
+
+    plt = _pyplot()
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, sharex=True, figsize=(7.0, 6.0),
+        gridspec_kw={'height_ratios': [2, 1]}
+    )
+
+    # pointwise data behind the vectors
+    if pointwise is not None:
+        energies, xs, plabel = pointwise
+        plot_pointwise(energies, xs, ax=ax1, label=plabel, color='0.7',
+                       ylabel=ylabel, xlabel="", logy=logy,
+                       energy_format=energy_format)
+
+    # vectors
+    for k in range(len(vectors)):
+        plot_group_vector(egb, vectors[k], ax=ax1, label=labels[k],
+                          color=f"C{k}", ylabel=ylabel, xlabel="",
+                          logy=logy, energy_format=energy_format)
+
+    # ratios to the reference
+    ref = np.asarray(vectors[reference], dtype=float)
+    if std_reference is not None:
+        ones = np.ones(len(ref))
+        plot_group_vector(egb, ones, np.asarray(std_reference), ax=ax2,
+                          color='0.5', logy=False, skip_initial_zeros=False,
+                          energy_format=energy_format)
+    for k in range(len(vectors)):
+        if k == reference:
+            continue
+        ratio = np.zeros(len(ref))
+        nonzero = ref != 0.0
+        ratio[nonzero] = np.asarray(vectors[k])[nonzero] / ref[nonzero]
+        plot_group_vector(egb, ratio, ax=ax2, color=f"C{k}", logy=False,
+                          ylabel=f"ratio to {labels[reference]}",
+                          energy_format=energy_format)
+        # the ratio over the band of the reference
+        ax2.lines[-1].set_linewidth(1.6)
+        ax2.lines[-1].set_zorder(3)
+    if title is not None:
+        ax1.set_title(title)
+    fig.tight_layout()
+    return fig
+
+
+def plot_uncertainty_summary(
+    egb: np.ndarray, rel_std: dict, *, title: Optional[str] = None,
+    logy: bool = False, energy_format: Optional[str] = None
+):
+    """
+    Relative standard deviations (fractions) of several quantities in %,
+    in one plot: rel_std = {label: values}.
+    """
+
+    fig, ax = _axes()
+    for label in rel_std:
+        plot_group_vector(egb, np.asarray(rel_std[label]) * 100.0, ax=ax,
+                          label=label, ylabel="rel. std [%]", logy=logy,
+                          energy_format=energy_format)
+    if title is not None:
+        ax.set_title(title)
+    return fig
+
+
+def plot_block_matrix(
+    C: np.ndarray, labels: Sequence[str], sizes: Sequence[int], *,
+    kind: str = "correlation", title: Optional[str] = None,
+    bar_label: Optional[str] = None
+):
+    """
+    Block matrix of several quantities (e.g. the correlations of several
+    reactions, mf33.get_covariance_matrix, or of several Legendre
+    orders, mf34.get_full_matrix), on the group index axes: lines
+    separate the blocks and each block is labelled (energy increasing
+    inside each block).
+      kind : "correlation" (-1 to 1) or "covariance"
+    """
+
+    plt = _pyplot()
+    fig, ax = _axes(figsize=(7.0, 6.0))
+    C = np.asarray(C, dtype=float)
+    if kind == "correlation":
+        vmin = -1.0
+        vmax = 1.0
+    else:
+        vmax = np.max(np.abs(C)) if C.size > 0 else 1.0
+        vmin = -vmax
+    pcm = ax.pcolormesh(C, vmin=vmin, vmax=vmax, cmap='seismic_r')
+
+    # block boundaries and labels at the block centres
+    offsets = np.concatenate([[0], np.cumsum(sizes)])
+    for b in offsets[1:-1]:
+        ax.axhline(b, color='k', linewidth=0.8)
+        ax.axvline(b, color='k', linewidth=0.8)
+    centres = 0.5 * (offsets[:-1] + offsets[1:])
+    ax.set_xticks(centres)
+    ax.set_xticklabels(labels)
+    ax.set_yticks(centres)
+    ax.set_yticklabels(labels)
+    ax.set_xlim(0, offsets[-1])
+    ax.set_ylim(0, offsets[-1])
+    ax.set_aspect('equal')
+    if title is not None:
+        ax.set_title(title)
+    plt.colorbar(pcm, ax=ax, label=bar_label or kind)
+    return fig
+
+
+def plot_eigenvalues(C: np.ndarray, *, title: Optional[str] = None,
+                     ax=None):
+    """
+    Eigenvalues of the symmetric part of a matrix, by decreasing
+    absolute value (log scale): positive in blue, negative in red. A
+    covariance matrix must have no negative eigenvalues (beyond the
+    round-off).
+    """
+
+    fig, ax = _axes(ax)
+    A = (np.asarray(C) + np.asarray(C).T) / 2.0
+    w = np.linalg.eigvalsh(A)
+    order = np.argsort(-np.abs(w))
+    w = w[order]
+    index = np.arange(1, len(w)+1)
+    positive = w > 0.0
+    ax.semilogy(index[positive], w[positive], 'o', markersize=3,
+                color='C0', label="positive")
+    if np.any(~positive):
+        ax.semilogy(index[~positive], -w[~positive], 'o', markersize=3,
+                    color='C3', label="negative (absolute value)")
+    ax.set_xlabel("eigenvalue number")
+    ax.set_ylabel("|eigenvalue|")
+    if title is not None:
+        ax.set_title(title)
+    ax.legend()
+    ax.grid(True, which='both', alpha=0.3)
+    return fig
+
+
+###############################################################################
+#
+# URR, transfer matrices, angular uncertainties
+#
+###############################################################################
+
+def plot_self_shielding(
+    table: dict, reaction: str, *, title: Optional[str] = None,
+    energy_format: Optional[str] = None
+):
+    """
+    Self-shielding factors of a Bondarenko table (pendf.urr) as a
+    function of the energy, one curve per sigma zero.
+    """
+
+    from .pendf.urr import self_shielding_factors
+    fig, ax = _axes()
+    factors = self_shielding_factors(table, reaction)
+    for j in range(len(table['SIGZ'])):
+        ax.plot(table['E'], factors[:, j], marker='.',
+                label=f"sigma0 = {table['SIGZ'][j]:.3g} b")
+    ax.set_xscale('log')
+    style = energy_format or get_energy_format()
+    _format_energy_axis(ax, "x", style)
+    ax.set_xlabel(_energy_label("E [eV]", style))
+    ax.set_ylabel(f"self-shielding factor ({reaction})")
+    if title is not None:
+        ax.set_title(title)
+    ax.legend()
+    ax.grid(True, which='both', alpha=0.3)
+    return fig
+
+
+def plot_probability_table(
+    tables: dict, node: int, reaction: str = "total", *,
+    title: Optional[str] = None
+):
+    """
+    Probability table of one energy node (pendf.urr): probability of
+    each bin against the cross section (or factor) of the bin.
+    """
+
+    fig, ax = _axes()
+    p = tables['probability'][node]
+    x = tables[reaction][node]
+    ax.bar(np.arange(1, len(p)+1), p, color='C0')
+    ax.set_xlabel("bin")
+    ax.set_ylabel("probability")
+    ax2 = ax.twinx()
+    ax2.plot(np.arange(1, len(p)+1), x, 'o-', color='C3')
+    ax2.set_ylabel(f"{reaction} of the bin")
+    if title is None:
+        title = f"probability table at E = {tables['E'][node]:.4g} eV"
+    ax.set_title(title)
+    return fig
+
+
+def plot_outgoing_spectra(
+    M: np.ndarray, egb2: np.ndarray, groups: Sequence[int],
+    egb: np.ndarray, *, per_lethargy: bool = True,
+    title: Optional[str] = None, energy_format: Optional[str] = None
+):
+    """
+    Normalized spectra of the secondary particles of some incident
+    groups (rows of a P0 transfer matrix, indices from 0), per unit
+    lethargy by default.
+    """
+
+    fig, ax = _axes()
+    for g in groups:
+        row = np.asarray(M[g, :], dtype=float)
+        total = np.sum(row)
+        if total > 0.0:
+            row = row / total
+        label = f"E = {egb[g]:.3g}-{egb[g+1]:.3g} eV"
+        plot_group_vector(egb2, row, ax=ax, label=label,
+                          per_lethargy=per_lethargy,
+                          xlabel="E' [eV]",
+                          ylabel="spectrum per unit lethargy"
+                          if per_lethargy else "spectrum",
+                          energy_format=energy_format)
+    if title is not None:
+        ax.set_title(title)
+    return fig
+
+
+def plot_angular_uncertainty_map(
+    mu: np.ndarray, egb: np.ndarray, values: np.ndarray, std: np.ndarray,
+    *, title: Optional[str] = None, energy_format: Optional[str] = None,
+    vmax: Optional[float] = None, percentile: float = 98.0
+):
+    """
+    Map of the relative standard deviation (%) of sigma(mu, E) [K, NG]
+    (0 where the value is 0). Where sigma(mu, E) crosses zero the
+    relative value is very large: the color scale ends at vmax, by
+    default the given percentile of the values.
+    """
+
+    rel = np.zeros(values.shape)
+    nonzero = values != 0.0
+    rel[nonzero] = 100.0 * np.abs(std[nonzero] / values[nonzero])
+    if vmax is None:
+        vmax = float(np.percentile(rel[nonzero], percentile)) \
+            if np.any(nonzero) else 1.0
+    return plot_angular_map(mu, egb, rel, bar_label="rel. std [%]",
+                            title=title, energy_format=energy_format,
+                            vmin=0.0, vmax=vmax)
