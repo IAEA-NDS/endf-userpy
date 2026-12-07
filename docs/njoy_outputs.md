@@ -10,6 +10,8 @@ and plots of them.
 
 Author: Daniel Lopez Aldama, Consultant – IAEA/NDS.
 
+A printable version of this manual is in `docs/njoy_outputs.pdf`.
+
 Requirements: numpy and scipy (as endf-userpy), endf-parserpy with the
 errorr recipes of the NJOY2016-IAEA/NDS tapes and the gendf and gamendf
 recipes (a recent version); matplotlib only for the plots.
