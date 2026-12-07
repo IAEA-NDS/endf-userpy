@@ -34,6 +34,7 @@ Conventions used in all the modules:
 2. [Group structures: `groups`](#2-group-structures-groups)
 3. [Covariance matrices: `linalg`](#3-covariance-matrices-linalg)
 4. [Tables: `tables`](#4-tables-tables)
+5. [PENDF: `pendf.pointwise` and `pendf.urr`](#5-pendf-pendfpointwise-and-pendfurr)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -92,6 +93,7 @@ tapes.write_tape([mat], "changed.errorr", "errorr", overwrite=True)
 | Function | Returns |
 |---|---|
 | `dict_to_array(values, size=None)` | numpy array from a parser dictionary `{1: v1, 2: v2, ...}` |
+| `to_array(values)` | numpy array from a parser list or dictionary |
 | `group_widths(egb)` | energy width of each group |
 | `group_lethargy_widths(egb)` | ln(E_high/E_low) of each group |
 | `group_midpoints(egb, log=True)` | geometric (or arithmetic) midpoints |
@@ -151,4 +153,70 @@ from endf_userpy.njoy_outputs import tables
 
 tables.write_table("u235_mf3.txt", {"group": g, "E_low": egb[:-1],
                                     "E_high": egb[1:], "sigma": xs})
+```
+
+## 5. PENDF: `pendf.pointwise` and `pendf.urr`
+
+The cross sections of a PENDF tape are linearized by RECONR (lin-lin
+interpolation between the points).
+
+`pendf.pointwise`
+
+| Function | Returns |
+|---|---|
+| `get_temperature(mat)`, `get_temperatures(materials)` | temperature(s) in K |
+| `select_temperature(materials, temp, tol=0.1)` | the material at a temperature |
+| `list_reactions(mat, mf=3)` | MT numbers of the cross sections |
+| `get_pointwise_xs(mat, mt, mf=3)` | `(energies, xs)` numpy arrays (eV, barn) |
+| `get_reaction_data(mat, mt)` | `{'QM', 'QI', 'LR', 'THRESHOLD'}` |
+| `interpolate_xs(energies, xs, points)` | cross section at given energies (0 outside) |
+| `union_grid(*grids)` | union of energy grids |
+| `group_average(energies, xs, egb, weight="1/e")` | `(sigma_g, flux_g)` group averages and fluxes |
+| `sum_reactions(mat, mts)` | `(grid, sum)` of several reactions |
+
+`group_average` integrates on the union grid of the cross section, the
+group bounds and the weight, where the cross section is linear: exact
+for `weight="1/e"` (analytic), `"const"` and a tabulated weight
+`(energies, values)` (Simpson rule, exact for the product of two linear
+functions); a Python function `w(E)` is integrated with the Simpson rule
+on `nsub` subpanels of each panel. With the 0 K PENDF of H-1 and the
+LANL 30 groups, the averages with `"1/e"` agree with GROUPR (iwt=3)
+within 1e-6.
+
+```python
+from endf_userpy.njoy_outputs import tapes, groups
+from endf_userpy.njoy_outputs.pendf import pointwise
+
+pendf = tapes.read_tape("u235.pendf", "pendf")
+mat = pointwise.select_temperature(pendf, 293.6)
+energies, xs = pointwise.get_pointwise_xs(mat, 18)
+print(pointwise.interpolate_xs(energies, xs, 0.0253))
+
+# group averages with a Maxwellian + 1/E weight given as a function
+egb = groups.dict_to_array(tapes.get_section(gendf_mat, 1, 451)["EGN"])
+sigma_g, flux_g = pointwise.group_average(energies, xs, egb,
+                                          weight=my_weight, nsub=8)
+```
+
+`pendf.urr`: unresolved resonance range (UNRESR, PURR)
+
+| Function | Returns |
+|---|---|
+| `has_bondarenko_table(mat)`, `get_bondarenko_table(mat)` | MF2/MT152: `{'TEMP', 'LSSF', 'SIGZ', 'E', 'total', 'elastic', 'fission', 'capture', 'transport'}`, arrays `[NUNR, NSIGZ]` |
+| `self_shielding_factors(table, reaction)` | `sigma(E, sigz) / sigma(E, infinite)` |
+| `has_probability_tables(mat)`, `get_probability_tables(mat)` | MF2/MT153: `{'TEMP', 'LSSF', 'IINEL', 'IABSO', 'E', 'probability', 'total', 'elastic', 'fission', 'capture', 'heating'}`, arrays `[NUNR, NBIN]` |
+| `bondarenko_from_probability_tables(tables, reaction, sigz, bondarenko=None)` | Bondarenko cross sections from the tables (narrow resonance flux) |
+
+With LSSF=1 the probability tables are factors; the cross sections of
+the bins are then obtained with the infinite dilution values of MT152
+(argument `bondarenko`).
+
+```python
+from endf_userpy.njoy_outputs.pendf import urr
+
+table = urr.get_bondarenko_table(mat)
+f = urr.self_shielding_factors(table, "capture")
+pt = urr.get_probability_tables(mat)
+check = urr.bondarenko_from_probability_tables(pt, "capture",
+                                               table["SIGZ"], table)
 ```

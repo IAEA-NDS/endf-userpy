@@ -35,6 +35,18 @@ def dict_to_array(values: Dict, size: int = None) -> np.ndarray:
     return array
 
 
+def to_array(values) -> np.ndarray:
+    """
+    Convert the values of a parser field into a numpy array:
+    a list (e.g. the columns of a TAB1 record) as it is, a dictionary
+    {1: v1, 2: v2, ...} by its indices (see dict_to_array).
+    """
+
+    if isinstance(values, dict):
+        return dict_to_array(values)
+    return np.asarray(values, dtype=float)
+
+
 def group_widths(egb: np.ndarray) -> np.ndarray:
     """
     Energy width of each group (NG values from NG+1 bounds).
