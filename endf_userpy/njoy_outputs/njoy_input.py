@@ -185,15 +185,18 @@ def setting_njoy_input_options(
     njoy_input_options['GENDF_REACTIONS'] = list(gendf_reactions)
     njoy_input_options['LORD'] = lord
 
-    # The GENDF tape of MF35 and MF40 must have the groups of ERRORR:
-    # with the evaluator grid (IGN=-1) ERRORR adds the covariance
-    # energies to the grid and the groups differ (ERRORR does not check
-    # it; for MF35 chi was then wrong)
-    if njoy_input_options['MFCOV'] in (35, 40) and \
+    # MF35 with the evaluator grid (IGN=-1): ERRORR reads the chi of the
+    # GROUPR matrix MF6/MT18 by GENDF group and uses it by group of its
+    # union grid (rdchi, fssigc); the union grid (user grid plus the
+    # covariance energies) then differs from the GENDF groups and chi is
+    # wrong (it summed 2.15). Refused until ERRORR maps chi to the union
+    # grid.
+    if njoy_input_options['MFCOV'] == 35 and \
             njoy_input_options['IGN'] == -1:
         raise ValueError(
-            f"mf_cov={mf_cov}: give a group structure (e_struct), "
-            "the evaluator grid is not possible with a GROUPR tape"
+            "mf_cov=out_energy: give a group structure (e_struct); with "
+            "the evaluator grid ERRORR uses the chi of the GENDF tape on "
+            "groups that differ from its union grid"
         )
 
     # User energy grid

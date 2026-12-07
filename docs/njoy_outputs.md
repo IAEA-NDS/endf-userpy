@@ -591,9 +591,10 @@ Notes:
 - With il0=2 ERRORR runs twice (MF33 on the union grid, then MF34 with
   the first tape on nin), both with the averages of the PENDF tape: no
   GROUPR tape is used for them.
-- MF35 and MF40 need a GROUPR tape with the groups of ERRORR: the
-  evaluator grid (ign=-1), on which ERRORR adds the covariance energies,
-  is refused for them.
+- MF35 with the evaluator grid (ign=-1) is refused: ERRORR reads the
+  chi of the GROUPR matrix MF6/MT18 by GENDF group and uses it by group
+  of its union grid, which then differs from the GENDF groups (chi
+  summed 2.15). Give a group structure.
 - MF40 uses the MF10 productions of GROUPR only (`10/`).
 
 `run_njoy` returns `{'NAME', 'VERSION', 'RETURNCODE', 'MFCOV', 'LST',
