@@ -36,6 +36,7 @@ Conventions used in all the modules:
 4. [Tables: `tables`](#4-tables-tables)
 5. [PENDF: `pendf.pointwise` and `pendf.urr`](#5-pendf-pendfpointwise-and-pendfurr)
 6. [ERRORR covariance tapes: `errorr`](#6-errorr-covariance-tapes-errorr)
+7. [GENDF tapes of GROUPR and GAMINR: `gendf`](#7-gendf-tapes-of-groupr-and-gaminr-gendf)
 
 ## 1. Tapes and sections: `tapes`
 
@@ -353,3 +354,88 @@ for izam in mf40.get_MF40_products(mat, 5):
 `errorr.subsections`: `subsection_to_matrix(subsection)` (full matrix of
 the rows of a subsection) and `matrix_to_subsection_rows(cov)` (the rows
 of a subsection from a matrix, to change a tape and write it back).
+
+## 7. GENDF tapes of GROUPR and GAMINR: `gendf`
+
+GROUPR tapes are read with the flavor `gendf`, GAMINR tapes with
+`gamendf`. A tape of several temperatures has one material per
+temperature. Arrays are indexed by group `g` (from 0), sigma zero `iz`
+(from 0, `iz=0` usually the infinite dilution) and Legendre order `il`
+(from 0). The groups that GROUPR does not write (below the threshold,
+zero values) are zero.
+
+`gendf.header` (MF1/MT451)
+
+| Function | Returns |
+|---|---|
+| `get_temperature(mat)`, `get_temperatures(materials)`, `select_temperature(materials, temp)` | temperatures, material at a temperature |
+| `get_sigma_zeros(mat)` | sigma zero values |
+| `get_neutron_groups(mat)`, `get_number_of_groups(mat)` | first group structure (neutrons; photons for GAMINR) |
+| `get_photon_groups(mat)`, `get_number_of_photon_groups(mat)` | photon groups of GROUPR (MF16) |
+| `secondary_groups(mat, mf)` | secondary groups of a matrix of file MF |
+
+`gendf.vectors` (MF3, MF12, MF13)
+
+| Function | Returns |
+|---|---|
+| `get_MT_list(mat, mf=3)`, `get_products(mat, mt)` | MTs, products (nuclide productions) |
+| `get_vector(mat, mt, mf=3, product=None)` | `{'FLUX', 'SIGMA', 'RATIO'}` arrays `[NGI, NZ, NL]` and the header values |
+| `get_cross_section(mat, mt, mf=3, iz=0, il=0, product=None)` | group cross section |
+| `get_self_shielded(mat, mt)` | `[NGI, NZ]` cross sections for all the sigma zeros |
+| `get_flux(mat, mt=1, iz=0, il=0)` | group flux |
+| `get_ratio(mat, mt)` | mu-bar (251), xi (252), gamma (253), nu-bar (452, 455, 456) |
+| `get_thresholds(mat, mf=3)` | first group with a cross section, per MT |
+| `reaction_rate(xs, flux)` | sum of sigma times flux |
+| `check_sum(mat, mt_total, mts)` | relative difference of a total and the sum of its parts |
+
+For MF12 and MF13 the production records of GROUPR (low incident
+energies) are included in `SIGMA` and `FLUX`.
+
+`gendf.matrices` (MF6, MF16, MF21-26)
+
+| Function | Returns |
+|---|---|
+| `get_MT_list(mat, mf=6)`, `number_of_secondary_groups(mat, mf)` | MTs, secondary groups |
+| `get_transfer_matrix(mat, mt, mf=6, iz=0, il=0, product=None)` | full matrix `[NGI, NG2]` (barn), with the constant-spectrum rows (production times spectrum) |
+| `get_all_orders(mat, mt, mf=6, iz=0)` | `[NL, NGI, NG2]` |
+| `get_matrix_flux(mat, mt, mf=6)`, `get_legendre_order(mat, mt, mf=6)` | flux of the incident groups, highest order |
+| `production_cross_section(M)` | sum of each row of the P0 matrix |
+| `mean_cosine(M0, M1)` | P1/P0 of each incident group |
+| `outgoing_spectrum(M, weights)`, `outgoing_spectrum_of_group(M, g)` | normalized secondary spectrum |
+| `mean_secondary_energy(M, egb2)` | mean energy of the secondary particles |
+
+`gendf.spectra` (MF5): `get_chi(mat)`, `get_delayed_spectra(mat)` →
+`(lambda, chid)`, `delayed_family_fractions(chid)` → `(fractions,
+spectra)` (GROUPR writes each delayed spectrum times the probability of
+its family), `chi_from_matrix(mat, weights)` (chi from MF6/MT18).
+
+`gendf.photoatomic` (GAMINR): `get_MT_list(mat, mf=23)`,
+`get_cross_section(mat, mt)` (MF23; MT525 heating in eV·b),
+`get_flux(mat)`, `get_transfer_matrix(mat, mt, il=0)` (MF26),
+`get_legendre_order(mat, mt)`.
+
+Example: elastic scattering of H-1 at infinite dilution.
+
+```python
+from endf_userpy.njoy_outputs import tapes
+from endf_userpy.njoy_outputs.gendf import header, vectors, matrices
+
+mat = tapes.read_material("h1_e81_lanl30.gendf", "gendf")
+egb = header.get_neutron_groups(mat)
+xs = vectors.get_cross_section(mat, 2)
+P0 = matrices.get_transfer_matrix(mat, 2, il=0)
+P1 = matrices.get_transfer_matrix(mat, 2, il=1)
+print(matrices.production_cross_section(P0) / xs)            # 1
+print(matrices.mean_cosine(P0, P1) - vectors.get_ratio(mat, 251))  # 0
+```
+
+Example: prompt fission spectrum for a flux, and the delayed spectra.
+
+```python
+from endf_userpy.njoy_outputs.gendf import spectra
+
+flux = vectors.get_flux(mat)
+chi = spectra.chi_from_matrix(mat, flux)
+lam, chid = spectra.get_delayed_spectra(mat)
+fractions, family_spectra = spectra.delayed_family_fractions(chid)
+```
